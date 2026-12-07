@@ -188,9 +188,21 @@ class Customer extends Authenticatable
         return $this->salePayments()->approved()->whereHas('sale')->sum('amount');
     }
 
+    /**
+     * Only returns settled as 'credit' reduce what the customer owes - that
+     * is the one refund_method SalesReturn::reverseAccounting() posts against
+     * Receivable (1040). A cash/bank/cheque refund hands the money back
+     * instead: the returned goods cancel part of the sale AND the customer
+     * gets that amount back, so their balance doesn't move (the ledger
+     * credits Cash/Bank, not 1040). Summing sales.refunded_amount here (all
+     * methods) used to show a cash refund as "Extra" credit the customer
+     * never had, and kept this balance from matching account 1040.
+     */
     public function getTotalReturnedAttribute()
     {
-        return $this->sales()->whereIn('status', self::BALANCE_SALE_STATUSES)->sum('refunded_amount');
+        return SalesReturn::where('refund_method', 'credit')
+            ->whereHas('sale', fn ($q) => $q->where('customer_id', $this->id)->whereIn('status', self::BALANCE_SALE_STATUSES))
+            ->sum('total_amount');
     }
 
     // Direct payments (not against any Sale) - the opening-balance /
@@ -223,8 +235,17 @@ class Customer extends Authenticatable
     public static function ledgerStats(): \Illuminate\Support\Collection
     {
         $sales = Sale::whereIn('status', self::BALANCE_SALE_STATUSES)
-            ->selectRaw('customer_id, SUM(total_amount) AS total_sales, SUM(refunded_amount) AS total_returned')
+            ->selectRaw('customer_id, SUM(total_amount) AS total_sales')
             ->groupBy('customer_id')->get()->keyBy('customer_id');
+
+        // Same rule as getTotalReturnedAttribute(): credit-settled returns
+        // only, grouped by the SALE's customer (both soft-delete aware).
+        $returned = SalesReturn::where('sales_returns.refund_method', 'credit')
+            ->join('sales', 'sales.id', '=', 'sales_returns.sale_id')
+            ->whereNull('sales.deleted_at')
+            ->whereIn('sales.status', self::BALANCE_SALE_STATUSES)
+            ->selectRaw('sales.customer_id AS customer_id, SUM(sales_returns.total_amount) AS total_returned')
+            ->groupBy('sales.customer_id')->pluck('total_returned', 'customer_id');
 
         $paid = SalePayment::approved()->whereHas('sale')
             ->selectRaw('customer_id, SUM(amount) AS total_paid')
@@ -244,9 +265,9 @@ class Customer extends Authenticatable
         $lastDirect = CustomerPayment::selectRaw('customer_id, MAX(payment_date) AS d')
             ->groupBy('customer_id')->pluck('d', 'customer_id');
 
-        return static::query()->pluck('opening_balance', 'id')->map(function ($opening, $id) use ($sales, $paid, $direct, $lastSale, $lastPayment, $lastDirect) {
+        return static::query()->pluck('opening_balance', 'id')->map(function ($opening, $id) use ($sales, $returned, $paid, $direct, $lastSale, $lastPayment, $lastDirect) {
             $totalSales = (float) ($sales[$id]->total_sales ?? 0);
-            $totalReturned = (float) ($sales[$id]->total_returned ?? 0);
+            $totalReturned = (float) ($returned[$id] ?? 0);
             $totalPaid = (float) ($paid[$id] ?? 0);
             $totalDirect = (float) ($direct[$id] ?? 0);
 

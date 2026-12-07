@@ -363,6 +363,12 @@
             <div class="bg-white border border-gray-200 rounded-lg p-4 mb-3">
                 <p class="text-sm text-gray-700"><strong>Accounting impact:</strong> <span class="text-red-600">Dr</span> Sales Revenue (4010) / <span class="text-green-600">Cr</span> Accounts Receivable or Cash-Bank (refund) - <em>and</em> the cost side reverses too: <span class="text-red-600">Dr</span> Inventory Stock (1030) back in / <span class="text-green-600">Cr</span> Purchase Cost (5010).</p>
             </div>
+            <p class="text-gray-700 text-sm leading-6 mb-2"><strong>Choosing the refund method:</strong></p>
+            <ul class="list-disc pl-5 text-gray-700 text-sm leading-6 mb-3 space-y-1">
+                <li><strong>Credit</strong> - no money changes hands; the return simply reduces what the customer owes (<span class="text-green-600">Cr</span> Accounts Receivable 1040). Use this whenever the customer had not paid for the returned goods yet.</li>
+                <li><strong>Cash / Bank Transfer / Cheque</strong> - you hand money back (<span class="text-green-600">Cr</span> Cash 1010 or Bank 1020). The customer's balance does not change: the goods come back <em>and</em> they get their money back. The system only allows this up to what the customer actually paid on that invoice (minus earlier refunds); anything beyond that must be Credit.</li>
+                <li>There is no default - pick the method deliberately. The Customer Ledger shows a cash/bank refund as two lines (the return, then "Refund Paid") that cancel out.</li>
+            </ul>
             <p class="text-gray-700 text-sm leading-6">If the sale earned agent commission, the return automatically claws back the proportional commission too - see <a href="#commission" class="text-blue-600 hover:underline">Commission Policy</a>.</p>
         </section>
 

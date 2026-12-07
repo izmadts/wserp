@@ -80,6 +80,33 @@ class SalesReturnController extends Controller
             }
         }
 
+        // A cash/bank/cheque refund pays money OUT, so it can only give back
+        // what the customer actually paid on this invoice (minus anything
+        // already refunded that way). Anything beyond that was never paid
+        // and must be settled as 'credit' (reduces what they owe). Without
+        // this, the form's default "Cash" on an unpaid credit sale posted a
+        // cash refund that never happened and left the full amount stuck in
+        // Receivable (seen on the live data: return SR-20261018-RFFR5I).
+        if ($validated['refund_method'] !== 'credit') {
+            $returnTotal = collect($validated['items'])->sum(
+                fn ($i) => $i['quantity'] * $i['unit_price'] - ($i['discount'] ?? 0) + ($i['tax'] ?? 0)
+            );
+            $sale = Sale::find($validated['sale_id']);
+            $alreadyRefunded = (float) SalesReturn::where('sale_id', $sale->id)
+                ->where('refund_method', '!=', 'credit')
+                ->sum('total_amount');
+            $refundable = max(0, round((float) $sale->paid_amount - $alreadyRefunded, 2));
+
+            if ($returnTotal > $refundable + 0.005) {
+                throw ValidationException::withMessages([
+                    'refund_method' => 'This return is Rs. ' . number_format($returnTotal, 2)
+                        . ' but the customer has only paid Rs. ' . number_format($refundable, 2)
+                        . ' on invoice ' . $sale->invoice_no . ' that can be refunded in cash/bank/cheque.'
+                        . ' Choose "Credit" (reduces what the customer owes) instead.',
+                ]);
+            }
+        }
+
         try {
             DB::transaction(function () use ($validated) {
             $sale = Sale::find($validated['sale_id']);

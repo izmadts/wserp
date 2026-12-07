@@ -35,6 +35,7 @@ class FixCashSaleLedgerGaps extends Command
 
     public function handle(SaleService $saleService)
     {
+        $cashId = \App\Models\Account::where('code', '1010')->value('id');
         if ($idsOpt = $this->option('ids')) {
             $ids = array_map('intval', explode(',', $idsOpt));
             $sales = Sale::whereIn('id', $ids)->get();
@@ -48,7 +49,21 @@ class FixCashSaleLedgerGaps extends Command
                 ->where('status', 'partial')
                 ->get();
 
-            $sales = $multiPayment->merge($stillPartial)->unique('id')->sortBy('id')->values();
+            // Third signature, missed by the two above: a posted cash sale
+            // with NO payment yet (status 'confirmed', paid_amount 0) whose
+            // old-style posting still debited Cash for the full total. The
+            // general test is "Cash debited for this sale > what was actually
+            // collected" (seen on the live data: SA-260907-00069, SA-261013-00182).
+            $overPostedCash = Sale::where('payment_term', 'cash')
+                ->whereIn('status', ['confirmed', 'partial', 'paid'])
+                ->get()
+                ->filter(fn ($s) => (float) JournalEntry::whereIn('reference_type', ['sale', 'sale_payment'])
+                    ->where('reference_id', $s->id)
+                    ->where('account_id', $cashId)
+                    ->where('type', 'debit')
+                    ->sum('amount') > (float) $s->paid_amount + 0.01);
+
+            $sales = $multiPayment->merge($stillPartial)->merge($overPostedCash)->unique('id')->sortBy('id')->values();
         }
 
         if ($sales->isEmpty()) {
@@ -64,7 +79,7 @@ class FixCashSaleLedgerGaps extends Command
         foreach ($sales as $sale) {
             $beforeCash = JournalEntry::whereIn('reference_type', ['sale', 'sale_payment'])
                 ->where('reference_id', $sale->id)
-                ->where('account_id', 1)
+                ->where('account_id', $cashId)
                 ->where('type', 'debit')
                 ->sum('amount');
 
@@ -83,7 +98,7 @@ class FixCashSaleLedgerGaps extends Command
             }
 
             $afterCash = $apply
-                ? JournalEntry::whereIn('reference_type', ['sale', 'sale_payment'])->where('reference_id', $sale->id)->where('account_id', 1)->where('type', 'debit')->sum('amount')
+                ? JournalEntry::whereIn('reference_type', ['sale', 'sale_payment'])->where('reference_id', $sale->id)->where('account_id', $cashId)->where('type', 'debit')->sum('amount')
                 : null;
 
             $rows[] = [

@@ -1169,7 +1169,14 @@ class ReportController extends Controller
             ];
         }
 
-        foreach (SalesReturn::where('customer_id', $customer->id)->get() as $return) {
+        // Same scope as Customer::getTotalReturnedAttribute() (returns on this
+        // customer's ledger-recognized sales). Every return credits the
+        // khata; one refunded in cash/bank/cheque also debits it back with
+        // the money handed over, so it nets to zero - exactly how the
+        // ledger treats it (no effect on Receivable 1040) - while a 'credit'
+        // return stays a pure reduction of what the customer owes.
+        $returns = SalesReturn::whereHas('sale', fn ($q) => $q->where('customer_id', $customer->id)->whereIn('status', $balanceStatuses))->get();
+        foreach ($returns as $return) {
             $rows[] = [
                 'date' => $return->return_date,
                 'particulars' => "Sales Return #{$return->return_no}",
@@ -1177,6 +1184,16 @@ class ReportController extends Controller
                 'debit' => 0,
                 'credit' => (float) $return->total_amount,
             ];
+
+            if ($return->refund_method !== 'credit') {
+                $rows[] = [
+                    'date' => $return->return_date,
+                    'particulars' => 'Refund Paid (' . ucfirst(str_replace('_', ' ', $return->refund_method)) . ") - Return #{$return->return_no}",
+                    'reference' => $return->return_no,
+                    'debit' => (float) $return->total_amount,
+                    'credit' => 0,
+                ];
+            }
         }
 
         return $this->buildPeriodLedger($rows, (float) $customer->opening_balance, $fromDate, $toDate) + ['customer' => $customer];
