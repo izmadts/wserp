@@ -171,6 +171,10 @@ class CustomerController extends Controller
         ]);
 
         $validated['is_active'] = $validated['is_active'] ?? false;
+        // Same as store(): a cleared Opening Balance field arrives as null,
+        // but the column is NOT NULL - without this the whole update 500s
+        // (seen live 2026-08-27, customer 28) and none of the edits save.
+        $validated['opening_balance'] = $validated['opening_balance'] ?? 0;
         if (!empty($validated['created_by_agent_id'])) {
             $validated['is_agent_customer'] = true;
         } else {

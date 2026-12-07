@@ -129,7 +129,7 @@ class AuthController extends ApiController
 
             if ($referralProgramEnabled && !empty($data['referred_by_code'])) {
                 $referrer = Customer::where('referral_code', $data['referred_by_code'])->first();
-                if ($referrer && $referrer->id !== $customer->id) {
+                if ($referrer && (int) $referrer->id !== (int) $customer->id) {
                     CustomerReferral::create([
                         'customer_id' => $referrer->id,
                         'referred_phone' => $customer->phone,

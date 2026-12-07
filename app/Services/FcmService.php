@@ -69,6 +69,19 @@ class FcmService
                 'title' => $title,
                 'error' => $e->getMessage(),
             ]);
+
+            // NotRegistered/NotFound = the app was uninstalled/reinstalled and
+            // this token is dead for good (seen live for user 10). Clear it so
+            // we stop retrying it on every admin action; the app registers a
+            // fresh token on its next login/launch. Other errors (network,
+            // quota, bad credentials) are temporary - keep the token for those.
+            if ($e instanceof \Kreait\Firebase\Exception\Messaging\NotFound) {
+                try {
+                    $user->forceFill(['fcm_token' => null])->saveQuietly();
+                } catch (\Throwable $ignored) {
+                    // never let cleanup break the admin action
+                }
+            }
         }
     }
 }

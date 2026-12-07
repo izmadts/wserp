@@ -336,7 +336,7 @@ class AgentManagementController extends Controller
      */
     public function holdCommission(Request $request, User $user, Sale $sale)
     {
-        if ($sale->agent_id !== $user->id) {
+        if ((int) $sale->agent_id !== (int) $user->id) {
             abort(404);
         }
 
@@ -351,7 +351,7 @@ class AgentManagementController extends Controller
 
     public function releaseCommission(User $user, Sale $sale)
     {
-        if ($sale->agent_id !== $user->id) {
+        if ((int) $sale->agent_id !== (int) $user->id) {
             abort(404);
         }
 

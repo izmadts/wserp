@@ -47,5 +47,19 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(function ($request, $throwable) {
             return $request->is('api/*') || $request->expectsJson();
         });
+
+        // The public disk's "serve" route (config/filesystems.php) answers
+        // /storage/{path}. When a bot requests a FOLDER (e.g.
+        // /storage/uploads/settings) Flysystem can't read a file size and
+        // Laravel returns a 500 + logs an ERROR (seen live Nov-Dec 2026).
+        // Scoped strictly to /storage/* so a genuine metadata failure
+        // anywhere else (backups, exports) still surfaces normally.
+        // map() runs before both reporting and rendering, so a mapped 404 is
+        // neither logged as an ERROR nor shown as a 500.
+        $exceptions->map(function (\League\Flysystem\UnableToRetrieveMetadata $e) {
+            return app()->bound('request') && request()->is('storage/*')
+                ? new \Symfony\Component\HttpKernel\Exception\NotFoundHttpException('File not found.', $e)
+                : $e;
+        });
     })
     ->create();

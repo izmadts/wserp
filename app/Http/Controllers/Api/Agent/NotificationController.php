@@ -35,7 +35,7 @@ class NotificationController extends ApiController
 
     public function markRead(AgentNotification $notification)
     {
-        if ($notification->user_id !== $this->agent()->id) {
+        if ((int) $notification->user_id !== (int) $this->agent()->id) {
             return $this->error('Not found', 404);
         }
 

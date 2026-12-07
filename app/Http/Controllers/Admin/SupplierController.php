@@ -108,6 +108,9 @@ class SupplierController extends Controller
         ]);
 
         $validated['is_active'] = $validated['is_active'] ?? false;
+        // Same as store(): a cleared Opening Balance field arrives as null,
+        // but the column is NOT NULL (same bug seen live on customers).
+        $validated['opening_balance'] = $validated['opening_balance'] ?? 0;
 
         $supplier->update($validated);
         $supplier->postOpeningBalance();

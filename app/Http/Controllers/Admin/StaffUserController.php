@@ -88,7 +88,7 @@ class StaffUserController extends Controller
         }
 
         // An admin can't lock themselves out.
-        if ($user->id === Auth::id() && (!$validated['is_active'] || $validated['role'] !== 'admin')) {
+        if ((int) $user->id === (int) Auth::id() && (!$validated['is_active'] || $validated['role'] !== 'admin')) {
             return back()->with('error', 'You cannot deactivate or demote your own account.');
         }
 
@@ -104,7 +104,7 @@ class StaffUserController extends Controller
             abort(404);
         }
 
-        if ($user->id === Auth::id()) {
+        if ((int) $user->id === (int) Auth::id()) {
             return back()->with('error', 'You cannot delete your own account.');
         }
 
