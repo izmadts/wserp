@@ -25,7 +25,7 @@ class GoldenClubController extends Controller
             'platinum' => Customer::where('membership_level', 'platinum')->count(),
             'pending_verification' => Customer::where('is_agent_customer', true)->where('otp_verified', false)->count(),
             'todays_orders' => \App\Models\Sale::whereDate('sale_date', $today)->count(),
-            'todays_recovery' => \App\Models\SalePayment::whereDate('payment_date', $today)->sum('amount'),
+            'todays_recovery' => \App\Models\SalePayment::approved()->whereDate('payment_date', $today)->sum('amount'),
             'points_issued' => LoyaltyTransaction::where('type', 'earn')->sum('points'),
             'lucky_draw_entries' => LuckyDrawEntry::sum('entry_count'),
         ];

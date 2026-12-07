@@ -181,7 +181,11 @@ class Customer extends Authenticatable
         // whereHas('sale') excludes payments whose sale has since been
         // soft-deleted - deleting a sale reverses its own accounting, but
         // a payment tied to that now-gone sale must stop counting here too.
-        return $this->salePayments()->whereHas('sale')->sum('amount');
+        // approved() only: an agent-submitted payment is 'pending' until an
+        // admin reviews it and never touches the ledger or the sale's
+        // paid_amount before that; a 'rejected' one never will. Counting
+        // them made balances drop early and stay wrong after a rejection.
+        return $this->salePayments()->approved()->whereHas('sale')->sum('amount');
     }
 
     public function getTotalReturnedAttribute()
@@ -222,7 +226,7 @@ class Customer extends Authenticatable
             ->selectRaw('customer_id, SUM(total_amount) AS total_sales, SUM(refunded_amount) AS total_returned')
             ->groupBy('customer_id')->get()->keyBy('customer_id');
 
-        $paid = SalePayment::whereHas('sale')
+        $paid = SalePayment::approved()->whereHas('sale')
             ->selectRaw('customer_id, SUM(amount) AS total_paid')
             ->groupBy('customer_id')->pluck('total_paid', 'customer_id');
 

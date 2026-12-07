@@ -1147,7 +1147,9 @@ class ReportController extends Controller
             ];
         }
 
-        foreach ($customer->salePayments()->whereHas('sale')->get() as $payment) {
+        // approved() only - same rule as Customer::getTotalPaidAttribute(), so
+        // this ledger's closing balance keeps matching the customer's balance.
+        foreach ($customer->salePayments()->approved()->whereHas('sale')->get() as $payment) {
             $rows[] = [
                 'date' => $payment->payment_date,
                 'particulars' => 'Payment Received (' . ucfirst(str_replace('_', ' ', $payment->payment_method)) . ')',
