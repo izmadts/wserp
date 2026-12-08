@@ -191,7 +191,10 @@ class Purchase extends Model
                 now(),
                 null,
                 'Full settlement',
-                $this->payment_term != 'cash'
+                // Always post - postPaymentAccounting() skips a purchase whose
+                // own entry already credited Cash, and otherwise this is the
+                // only Dr Payable / Cr Cash for the payment.
+                true
             );
         }
     }

@@ -126,9 +126,14 @@ class PurchaseController extends Controller
                         $validated['purchase_date'],
                         null,
                         'Full payment at purchase creation',
-                        // Cash purchases already credited Cash directly above,
-                        // so skip re-posting the cash journal entry here.
-                        !$isCash,
+                        // Always post. The purchase was posted above with
+                        // paid_amount = 0, so postAccounting() credited
+                        // Payable (not Cash) for a cash purchase too; skipping
+                        // this left Payable inflated and Cash never reduced
+                        // (7 live purchases, Oct-Dec 2026). postPaymentAccounting()
+                        // itself skips purchases whose entry credited Cash
+                        // directly, so nothing can post twice.
+                        true,
                         Auth::id()
                     );
                 }

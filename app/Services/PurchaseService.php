@@ -321,7 +321,9 @@ class PurchaseService
                     now(),
                     null,
                     'Full settlement on purchase update',
-                    $purchase->payment_term != 'cash'
+                    // Always post - postPaymentAccounting() skips a purchase
+                    // whose own entry already credited Cash.
+                    true
                 );
             }
         });

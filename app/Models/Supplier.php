@@ -70,34 +70,30 @@ class Supplier extends Model
         return $query->where('is_active', true);
     }
 
-    // Only credit purchases create a payable balance - cash purchases are
-    // settled at the moment they're recorded and must not count as "owed".
+    // Every posted purchase, cash or credit term. A cash purchase paid at
+    // once nets to 0 against its payment below; an UNPAID cash-term purchase
+    // (e.g. PO-261125-00027) really is owed and is credited to Payable 2010
+    // since 2fbcf71 - the old credit-only filter hid it from the balance.
     public function getTotalPurchasesAttribute()
     {
         return $this->purchases()
             ->whereIn('status', ['received', 'partial', 'paid'])
-            ->where('payment_term', 'credit')
             ->sum('total_amount') ?? 0;
     }
 
-    // whereHas('purchase', ...) both excludes payments whose purchase was
-    // soft-deleted and, critically, excludes payments made against CASH
-    // purchases - those were never added to total_purchases above, so
-    // counting their payments here was subtracting money that was never
-    // added in the first place (the supplier balance going negative on a
-    // fully-settled cash purchase).
+    // whereHas('purchase', ...) excludes payments whose purchase was
+    // soft-deleted or never posted - same purchase set as total_purchases,
+    // so a paid cash purchase adds and subtracts the same amount.
     public function getTotalPaidAttribute()
     {
         return $this->purchasePayments()
             ->whereHas('purchase', function ($q) {
-                $q->where('payment_term', 'credit');
+                $q->whereIn('status', ['received', 'partial', 'paid']);
             })
             ->sum('amount') ?? 0;
     }
 
-    // Same credit-only filter as total_purchases - a return against a cash
-    // purchase doesn't reduce a payable balance that never counted that
-    // purchase to begin with.
+    // Same purchase set as total_purchases.
     public function getTotalReturnedAttribute()
     {
         // 'credit' returns only - the one refund_method that reduces Payable
@@ -106,7 +102,7 @@ class Supplier extends Model
         return $this->purchaseReturns()
             ->where('refund_method', 'credit')
             ->whereHas('purchase', function ($q) {
-                $q->where('payment_term', 'credit');
+                $q->whereIn('status', ['received', 'partial', 'paid']);
             })
             ->sum('total_amount') ?? 0;
     }

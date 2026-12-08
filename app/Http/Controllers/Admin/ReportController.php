@@ -1216,17 +1216,17 @@ class ReportController extends Controller
     // =============================================
 
     /**
-     * Filtered to payment_term='credit' throughout, matching
-     * Supplier::total_purchases/total_paid/total_returned's own established
-     * rule that a cash purchase settles instantly and never opens a payable
-     * - keeping this ledger's closing balance consistent with the balance
-     * shown on the supplier's own profile and the Payable report above.
+     * Cash and credit purchases alike, matching
+     * Supplier::total_purchases/total_paid/total_returned: a cash purchase
+     * paid at once shows as invoice + payment that cancel out, and an unpaid
+     * cash-term purchase stays owed - keeping this ledger's closing balance
+     * equal to the supplier's profile balance and Payable 2010.
      */
     private function supplierLedgerData(Supplier $supplier, ?string $fromDate, ?string $toDate): array
     {
         $rows = [];
 
-        foreach (Purchase::where('supplier_id', $supplier->id)->whereIn('status', ['received', 'partial', 'paid'])->where('payment_term', 'credit')->get() as $purchase) {
+        foreach (Purchase::where('supplier_id', $supplier->id)->whereIn('status', ['received', 'partial', 'paid'])->get() as $purchase) {
             $rows[] = [
                 'date' => $purchase->purchase_date,
                 'particulars' => "Purchase Invoice #{$purchase->invoice_no}",
@@ -1236,7 +1236,7 @@ class ReportController extends Controller
             ];
         }
 
-        foreach ($supplier->purchasePayments()->whereHas('purchase', fn ($q) => $q->where('payment_term', 'credit'))->get() as $payment) {
+        foreach ($supplier->purchasePayments()->whereHas('purchase', fn ($q) => $q->whereIn('status', ['received', 'partial', 'paid']))->get() as $payment) {
             $rows[] = [
                 'date' => $payment->payment_date,
                 'particulars' => 'Payment Made (' . ucfirst(str_replace('_', ' ', $payment->payment_method)) . ')',
@@ -1256,7 +1256,7 @@ class ReportController extends Controller
             ];
         }
 
-        foreach (PurchaseReturn::where('supplier_id', $supplier->id)->whereHas('purchase', fn ($q) => $q->where('payment_term', 'credit'))->get() as $return) {
+        foreach (PurchaseReturn::where('supplier_id', $supplier->id)->whereHas('purchase', fn ($q) => $q->whereIn('status', ['received', 'partial', 'paid']))->get() as $return) {
             $rows[] = [
                 'date' => $return->return_date,
                 'particulars' => "Purchase Return #{$return->return_no}",
