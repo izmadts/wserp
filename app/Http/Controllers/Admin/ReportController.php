@@ -1264,6 +1264,19 @@ class ReportController extends Controller
                 'debit' => (float) $return->total_amount,
                 'credit' => 0,
             ];
+
+            // A cash/bank/cheque refund: the supplier paid the money back, so
+            // it cancels the return line out (Payable 2010 never moved) - same
+            // rule as Supplier::getTotalReturnedAttribute().
+            if ($return->refund_method !== 'credit') {
+                $rows[] = [
+                    'date' => $return->return_date,
+                    'particulars' => 'Refund Received (' . ucfirst(str_replace('_', ' ', $return->refund_method)) . ") - Return #{$return->return_no}",
+                    'reference' => $return->return_no,
+                    'debit' => 0,
+                    'credit' => (float) $return->total_amount,
+                ];
+            }
         }
 
         // A supplier's opening_balance is what we already owed them before

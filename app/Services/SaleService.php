@@ -160,7 +160,7 @@ class SaleService
             }
             $sale->status = 'confirmed';
             $sale->paid_amount = 0;
-            $sale->due_amount = $sale->total_amount;
+            $sale->refreshDueAndStatus(); // credit returns still reduce what's due
             $sale->save();
 
             $this->repostAccountingOnly($sale);
@@ -334,8 +334,7 @@ class SaleService
 
             if ($wasApproved) {
                 $sale->paid_amount = round(max(0, (float) $sale->paid_amount - $amount), 2);
-                $sale->due_amount = round((float) $sale->total_amount - $sale->paid_amount, 2);
-                $sale->status = $sale->due_amount <= 0.01 ? 'paid' : ($sale->paid_amount > 0.01 ? 'partial' : 'confirmed');
+                $sale->refreshDueAndStatus(true);
                 $sale->updateRecoveryPercentage();
                 $sale->save();
             }
@@ -388,9 +387,8 @@ class SaleService
         $amount = $payment->amount;
 
         $sale->paid_amount = $sale->paid_amount + $amount;
-        $sale->due_amount = $sale->total_amount - $sale->paid_amount;
+        $sale->refreshDueAndStatus(true);
         $sale->updateRecoveryPercentage();
-        $sale->status = $sale->due_amount <= 0 ? 'paid' : 'partial';
         $sale->save();
 
         $this->postPaymentAccounting($sale, $amount, $payment->payment_method, $payment->payment_date);

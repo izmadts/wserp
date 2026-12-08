@@ -86,7 +86,52 @@ class Purchase extends Model
         // Same null-safety as Sale::calculateTotals() - refunded_amount
         // defaults to 0 in the database but may not be set on the
         // in-memory model yet the first time this runs pre-insert.
-        $this->due_amount = $this->total_amount - $this->paid_amount - ($this->refunded_amount ?? 0);
+        $this->due_amount = $this->total_amount - $this->paid_amount - $this->creditReturnedAmount();
+    }
+
+    /**
+     * Returns settled as 'credit', i.e. the ones that reduce what we owe the
+     * supplier (PurchaseReturn::postReturnAccounting debits Payable 2010 for
+     * them). A cash/bank/cheque refund means the supplier paid money back
+     * instead: the goods leave AND the money comes back, so it doesn't
+     * change what's still due. refunded_amount keeps the total of ALL
+     * returns, for display.
+     */
+    public function creditReturnedAmount(?int $excludeReturnId = null): float
+    {
+        if (!$this->exists) {
+            return 0.0;
+        }
+
+        return (float) PurchaseReturn::where('purchase_id', $this->id)
+            ->where('refund_method', 'credit')
+            ->when($excludeReturnId, fn ($q) => $q->where('id', '!=', $excludeReturnId))
+            ->sum('total_amount');
+    }
+
+    /**
+     * The one place due_amount/status are derived (payments, payment
+     * reversal, returns, reopen, edit all call this). Doesn't save.
+     *
+     * Status is only re-derived for a received purchase (received/partial/
+     * paid) unless $alwaysSetStatus - recordPayment()/reversePayment() have
+     * always set it unconditionally, so they keep doing that.
+     *
+     * Before this, a return that brought due to 0 never touched status (it
+     * kept showing "Partial"), and a payment made AFTER a return recomputed
+     * due as total - paid, adding the returned amount back.
+     */
+    public function refreshDueAndStatus(bool $alwaysSetStatus = false, ?int $excludeReturnId = null): void
+    {
+        // $excludeReturnId: a return being deleted still exists while its
+        // deleting hook runs, so it must be left out explicitly.
+        $this->due_amount = round((float) $this->total_amount - (float) $this->paid_amount - $this->creditReturnedAmount($excludeReturnId), 2);
+
+        if ($alwaysSetStatus || in_array($this->status, ['received', 'partial', 'paid'])) {
+            $this->status = $this->due_amount <= 0.01
+                ? 'paid'
+                : ((float) $this->paid_amount > 0.01 ? 'partial' : 'received');
+        }
     }
 
     // =============================================

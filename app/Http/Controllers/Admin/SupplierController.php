@@ -67,8 +67,12 @@ class SupplierController extends Controller
     {
         $supplier->load(['purchases' => function($query) {
             $query->orderBy('created_at', 'desc')->limit(10);
-        }, 'purchasePayments', 'payments' => function ($query) {
-            $query->orderBy('payment_date', 'desc');
+        }, 'purchasePayments' => function ($query) {
+            // Newest first - the view shows ->take(5) as "Recent Payments";
+            // unordered it showed the 5 OLDEST, so today's payment never appeared.
+            $query->orderBy('payment_date', 'desc')->orderBy('id', 'desc');
+        }, 'payments' => function ($query) {
+            $query->orderBy('payment_date', 'desc')->orderBy('id', 'desc');
         }]);
 
         // Available cash/bank - used to warn (not block) if a payment would

@@ -100,7 +100,11 @@ class Supplier extends Model
     // purchase to begin with.
     public function getTotalReturnedAttribute()
     {
+        // 'credit' returns only - the one refund_method that reduces Payable
+        // (2010). A cash/bank/cheque refund means the supplier paid us back,
+        // so what we owe doesn't change (same rule as Customer's returns).
         return $this->purchaseReturns()
+            ->where('refund_method', 'credit')
             ->whereHas('purchase', function ($q) {
                 $q->where('payment_term', 'credit');
             })

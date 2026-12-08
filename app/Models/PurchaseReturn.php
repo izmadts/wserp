@@ -136,7 +136,9 @@ class PurchaseReturn extends Model
         }
 
         $purchase->refunded_amount = (float) $purchase->refunded_amount + (float) $this->total_amount;
-        $purchase->due_amount = $purchase->total_amount - $purchase->paid_amount - $purchase->refunded_amount;
+        // Also updates status - a return that brings due to 0 used to leave
+        // the purchase stuck on "Partial" (seen live: PO-261128-00028).
+        $purchase->refreshDueAndStatus();
         $purchase->saveQuietly();
     }
 
@@ -151,7 +153,7 @@ class PurchaseReturn extends Model
         }
 
         $purchase->refunded_amount = max(0, (float) $purchase->refunded_amount - (float) $this->total_amount);
-        $purchase->due_amount = $purchase->total_amount - $purchase->paid_amount - $purchase->refunded_amount;
+        $purchase->refreshDueAndStatus(false, $this->id); // this return is still in the table while it's being deleted
         $purchase->saveQuietly();
     }
 

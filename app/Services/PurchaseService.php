@@ -152,7 +152,7 @@ class PurchaseService
             }
             $purchase->status = 'received';
             $purchase->paid_amount = 0;
-            $purchase->due_amount = $purchase->total_amount;
+            $purchase->refreshDueAndStatus(); // credit returns still reduce what's due
             $purchase->save();
 
             $this->repostAccountingOnly($purchase);
@@ -201,8 +201,7 @@ class PurchaseService
             ]);
 
             $purchase->paid_amount = $purchase->paid_amount + $amount;
-            $purchase->due_amount = $purchase->total_amount - $purchase->paid_amount;
-            $purchase->status = $purchase->due_amount <= 0 ? 'paid' : 'partial';
+            $purchase->refreshDueAndStatus(true);
             $purchase->save();
 
             if ($postAccounting) {
@@ -236,8 +235,7 @@ class PurchaseService
             $amount = (float) $payment->amount;
 
             $purchase->paid_amount = round(max(0, (float) $purchase->paid_amount - $amount), 2);
-            $purchase->due_amount = round((float) $purchase->total_amount - $purchase->paid_amount - (float) $purchase->refunded_amount, 2);
-            $purchase->status = $purchase->due_amount <= 0.01 ? 'paid' : ($purchase->paid_amount > 0.01 ? 'partial' : 'received');
+            $purchase->refreshDueAndStatus(true);
             $purchase->save();
 
             $payment->delete();
@@ -292,6 +290,9 @@ class PurchaseService
             $purchase->refresh();
             $purchase->sub_total = $purchase->items()->sum('total_price');
             $purchase->calculateTotals();
+            // An edit can change the total (e.g. a price correction), so the
+            // status must follow the new due amount too.
+            $purchase->refreshDueAndStatus();
             $purchase->save();
 
             if (in_array($purchase->status, ['received', 'paid', 'partial'])) {

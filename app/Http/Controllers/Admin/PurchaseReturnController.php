@@ -80,6 +80,31 @@ class PurchaseReturnController extends Controller
             }
         }
 
+        // A cash/bank/cheque refund means the supplier pays money back, which
+        // is only possible for what we actually paid on this invoice (minus
+        // earlier refunds). Anything beyond that must be 'credit' (reduces
+        // what we owe). The form used to pre-select "Cash", which posted a
+        // Rs 27,000 refund on an unpaid purchase (PR-20261008-0HVRIC).
+        if ($validated['refund_method'] !== 'credit') {
+            $returnTotal = collect($validated['items'])->sum(
+                fn ($i) => $i['quantity'] * $i['unit_price'] - ($i['discount'] ?? 0) + ($i['tax'] ?? 0)
+            );
+            $purchase = Purchase::find($validated['purchase_id']);
+            $alreadyRefunded = (float) PurchaseReturn::where('purchase_id', $purchase->id)
+                ->where('refund_method', '!=', 'credit')
+                ->sum('total_amount');
+            $refundable = max(0, round((float) $purchase->paid_amount - $alreadyRefunded, 2));
+
+            if ($returnTotal > $refundable + 0.005) {
+                throw ValidationException::withMessages([
+                    'refund_method' => 'This return is Rs. ' . number_format($returnTotal, 2)
+                        . ' but only Rs. ' . number_format($refundable, 2)
+                        . ' has been paid to the supplier on invoice ' . $purchase->invoice_no . ' that can be refunded in cash/bank/cheque.'
+                        . ' Choose "Credit" (reduces what you owe the supplier) instead.',
+                ]);
+            }
+        }
+
         try {
             DB::transaction(function () use ($validated) {
             $purchase = Purchase::find($validated['purchase_id']);

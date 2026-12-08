@@ -90,10 +90,13 @@
                         </label>
                         <select name="refund_method" required
                                 class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
-                            <option value="cash">Cash</option>
-                            <option value="credit">Credit</option>
-                            <option value="cheque">Cheque</option>
-                            <option value="bank_transfer">Bank Transfer</option>
+                            {{-- No pre-selected method: "Cash" used to be the silent default and
+                                 got posted on unpaid purchases (a refund the supplier never paid). --}}
+                            <option value="" disabled @selected(!old('refund_method'))>-- Select refund method --</option>
+                            <option value="credit" @selected(old('refund_method') === 'credit')>Credit (reduce what we owe)</option>
+                            <option value="cash" @selected(old('refund_method') === 'cash')>Cash</option>
+                            <option value="bank_transfer" @selected(old('refund_method') === 'bank_transfer')>Bank Transfer</option>
+                            <option value="cheque" @selected(old('refund_method') === 'cheque')>Cheque</option>
                         </select>
                     </div>
                 </div>

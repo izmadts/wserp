@@ -159,15 +159,10 @@ class SalesReturn extends Model
         }
 
         $sale->refunded_amount = (float) $sale->refunded_amount + (float) $this->total_amount;
-        // A return against a sale that's ALREADY fully paid (refund_method
-        // cash/bank/cheque - real money going back out, not reducing a
-        // receivable) has nothing left "owed" to floor below - without
-        // max(0, ...) this went negative (e.g. -960), which read as if the
-        // customer somehow owed less than nothing instead of the sale
-        // simply staying settled. Confirmed live: a return on an
-        // already-paid cash sale produced due_amount = -960.
-        $sale->due_amount = max(0, $sale->total_amount - $sale->paid_amount - $sale->refunded_amount);
-        $sale->status = $sale->due_amount <= 0 ? 'paid' : ($sale->paid_amount > 0 ? 'partial' : $sale->status);
+        // Only a 'credit' return reduces what's due (Sale::refreshDueAndStatus).
+        // A cash/bank/cheque refund on a paid sale leaves due at 0 instead of
+        // pushing it negative (the old "-960" bug, now impossible by design).
+        $sale->refreshDueAndStatus();
         $sale->saveQuietly();
     }
 
@@ -182,8 +177,7 @@ class SalesReturn extends Model
         }
 
         $sale->refunded_amount = max(0, (float) $sale->refunded_amount - (float) $this->total_amount);
-        $sale->due_amount = max(0, $sale->total_amount - $sale->paid_amount - $sale->refunded_amount);
-        $sale->status = $sale->due_amount <= 0 ? 'paid' : ($sale->paid_amount > 0 ? 'partial' : 'confirmed');
+        $sale->refreshDueAndStatus(false, $this->id); // this return is still in the table while it's being deleted
         $sale->saveQuietly();
     }
 

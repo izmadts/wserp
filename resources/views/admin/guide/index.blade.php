@@ -293,6 +293,13 @@
             <div class="bg-white border border-gray-200 rounded-lg p-4 mb-3">
                 <p class="text-sm text-gray-700"><strong>Accounting impact:</strong> <span class="text-red-600">Dr</span> Accounts Payable (2010) (or <span class="text-red-600">Dr</span> Cash/Bank if already paid and refunded) / <span class="text-green-600">Cr</span> Inventory Stock (1030) - stock and the amount owed both go down together.</p>
             </div>
+            <p class="text-gray-700 text-sm leading-6 mb-2"><strong>Choosing the refund method:</strong></p>
+            <ul class="list-disc pl-5 text-gray-700 text-sm leading-6 mb-3 space-y-1">
+                <li><strong>Credit</strong> - no money changes hands; the return reduces what you owe the supplier (<span class="text-red-600">Dr</span> Accounts Payable 2010) and the Purchase's Due goes down. Use this whenever the invoice was not yet paid for the returned goods.</li>
+                <li><strong>Cash / Bank Transfer / Cheque</strong> - the supplier hands money back (<span class="text-red-600">Dr</span> Cash 1010 or Bank 1020). The supplier balance and the Purchase's Due do not change. The system only allows this up to what you actually paid on that invoice (minus earlier refunds); anything beyond that must be Credit.</li>
+                <li>There is no default - pick the method deliberately. The Supplier Ledger shows a cash/bank refund as two lines (the return, then "Refund Received") that cancel out.</li>
+                <li>A Purchase (or Sale) turns <strong>Paid</strong> automatically as soon as its Due reaches 0 - whether by payments, credit returns, or both - and goes back to Partial/Received if a payment or return is deleted.</li>
+            </ul>
             <p class="font-semibold text-gray-800 text-sm mb-1">SOP</p>
             <p class="text-gray-700 text-sm leading-6">Always return through this module, referencing the original Purchase - never adjust the Purchase's own quantities after the fact once it's been Received, since other reports and the supplier's running balance already reflect it.</p>
         </section>

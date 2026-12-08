@@ -134,7 +134,7 @@ class CustomerController extends Controller
         $customer->load(['sales' => function ($query) {
             $query->orderBy('created_at', 'desc')->limit(10);
         }, 'salePayments', 'payments' => function ($query) {
-            $query->orderBy('payment_date', 'desc');
+            $query->orderBy('payment_date', 'desc')->orderBy('id', 'desc');
         }]);
         return view('admin.customers.show', compact('customer'));
     }
