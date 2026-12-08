@@ -446,6 +446,27 @@
     padding: 0;
 }
 
+/*
+ * The layout also loads the default-theme jquery.dataTables.min.css, which
+ * boxes every `.paginate_button` (padding .5em 1em, margin, border, hover
+ * gradient). With the Bootstrap 5 renderer that class sits on the <li>, so
+ * each button got ~32px of empty padding around its real .page-link box -
+ * the wide gaps between Previous / 1 / 2 / Next on every list page.
+ * Neutralise the <li>; the .page-link anchor below is the only box.
+ */
+.dataTables_wrapper .dataTables_paginate .paginate_button.page-item,
+.dataTables_wrapper .dataTables_paginate .paginate_button.page-item:hover,
+.dataTables_wrapper .dataTables_paginate .paginate_button.page-item:active,
+.dataTables_wrapper .dataTables_paginate .paginate_button.page-item.disabled,
+.dataTables_wrapper .dataTables_paginate .paginate_button.page-item.disabled:hover {
+    padding: 0;
+    margin: 0;
+    min-width: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+}
+
 .dataTables_wrapper .dataTables_paginate .page-link {
     display: inline-flex;
     align-items: center;
