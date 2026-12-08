@@ -302,7 +302,8 @@
         if (newTitle && curTitle) curTitle.textContent = newTitle.textContent;
 
         // Notification badge + list (plain markup; the dropdown's own Alpine state is untouched).
-        ['bell-button', 'bell-panel'].forEach(function (region) {
+        // cash-balances: the top-bar Cash/Bank figures (show/hide state lives on its parent).
+        ['bell-button', 'bell-panel', 'cash-balances'].forEach(function (region) {
             var sel = '[data-pjax-region="' + region + '"]';
             var n = doc.querySelector(sel), c = document.querySelector(sel);
             if (n && c && c.innerHTML !== n.innerHTML) c.innerHTML = n.innerHTML;

@@ -328,6 +328,45 @@
                     </div>
 
                     <div class="flex items-center gap-1 sm:gap-3">
+                    {{-- Cash / Bank balance (show/hide, remembered per browser). Live from
+                         the ledger on every page load; every save is a full reload and
+                         in-page navigation refreshes the "cash-balances" region, so it is
+                         current after each entry. Accounts-view permission only. --}}
+                    @if(auth()->user() && auth()->user()->hasPermission('accounts', 'view'))
+                        @php
+                            $topBalAccounts = App\Models\Account::whereIn('code', ['1010', '1020'])->get()->keyBy('code');
+                            $topBalSums = App\Models\JournalEntry::whereIn('account_id', $topBalAccounts->pluck('id'))
+                                ->selectRaw("account_id, SUM(CASE WHEN type = 'debit' THEN amount ELSE -amount END) AS net")
+                                ->groupBy('account_id')->pluck('net', 'account_id');
+                            $topBalances = collect(['1010' => 'Cash', '1020' => 'Bank'])
+                                ->filter(fn ($label, $code) => $topBalAccounts->has($code))
+                                ->map(fn ($label, $code) => [
+                                    'label' => $label,
+                                    'account' => $topBalAccounts[$code],
+                                    'amount' => round((float) ($topBalSums[$topBalAccounts[$code]->id] ?? 0), 2),
+                                ]);
+                        @endphp
+                        <div x-data="{ show: localStorage.getItem('wserpCashBar') === '1' }" class="relative flex items-center"
+                            @click.outside="if (show && window.innerWidth < 1024) { show = false; localStorage.setItem('wserpCashBar', '0') }">
+                            <button type="button" @click="show = !show; localStorage.setItem('wserpCashBar', show ? '1' : '0')"
+                                :title="show ? 'Hide Cash & Bank balance' : 'Show Cash & Bank balance'"
+                                class="w-9 h-9 flex items-center justify-center rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100">
+                                <i class="fas" :class="show ? 'fa-eye-slash' : 'fa-wallet'"></i>
+                            </button>
+                            <div x-show="show" x-cloak data-pjax-region="cash-balances"
+                                class="absolute right-0 top-full mt-2 z-40 flex flex-col gap-1 bg-white rounded-lg shadow-lg border border-gray-200 p-3 text-sm leading-tight
+                                    lg:static lg:mt-0 lg:flex-row lg:items-center lg:gap-3 lg:bg-transparent lg:shadow-none lg:border-0 lg:p-0">
+                                @foreach($topBalances as $tb)
+                                    <a href="{{ route('admin.reports.account-ledger', $tb['account']) }}" title="Open {{ $tb['label'] }} ledger"
+                                        class="whitespace-nowrap hover:underline">
+                                        <span class="text-gray-500">{{ $tb['label'] }}:</span>
+                                        <span class="font-semibold {{ $tb['amount'] < 0 ? 'text-red-600' : 'text-green-700' }}">{{ $tb['amount'] < 0 ? '-' : '' }}Rs. {{ number_format(abs($tb['amount']), 2) }}</span>
+                                    </a>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
+
                     <!-- Quick Search (Ctrl/Cmd+K) -->
                     <button type="button" @click="$store.wserpUi.searchOpen = true" title="Quick search (Ctrl/Cmd+K)"
                         class="w-9 h-9 flex items-center justify-center rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100">
