@@ -18,7 +18,7 @@ use Illuminate\Console\Command;
  * every five minutes (routes/console.php); each reminder goes out once:
  *
  *  - morning (agent_tasks.morning_time, default 09:00): today's counts;
- *  - evening (agent_tasks.evening_time, default 18:00): what is still
+ *  - evening (agent_tasks.evening_time, default 17:00): what is still
  *    unanswered;
  *  - a promise made with a time: 30 minutes before it (customer_followups.
  *    reminded_at marks it sent).

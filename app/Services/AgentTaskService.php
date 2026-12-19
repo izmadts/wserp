@@ -50,7 +50,7 @@ class AgentTaskService
             'recovery_after_days' => $int('agent_tasks.recovery_after_days', 3),
             'max_postpone_days' => $int('agent_tasks.max_postpone_days', 7),
             'morning_time' => Setting::get('agent_tasks.morning_time') ?: '09:00',
-            'evening_time' => Setting::get('agent_tasks.evening_time') ?: '18:00',
+            'evening_time' => Setting::get('agent_tasks.evening_time') ?: '17:00',
         ];
     }
 
