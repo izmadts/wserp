@@ -399,6 +399,13 @@
                 <li>Approving an agent also flips their linked HR Employee record active automatically - no separate HR step needed.</li>
                 <li>Set each agent's monthly Sales Target here so target-bonus tracking has something to measure against.</li>
             </ol>
+            <p class="font-semibold text-gray-800 text-sm mt-4 mb-1">"Aaj ka Kaam" in the Sales Agent app (no ledger posting)</p>
+            <ul class="list-disc pl-6 space-y-1 text-gray-700 text-sm leading-6">
+                <li>Every day the app lists each agent's own customers in three tabs: <strong>Recovery</strong> (still owes money and the oldest unpaid invoice is older than the customer's Credit Days, or 3 days), <strong>Orders</strong> (no order for longer than usual - 1.5x that customer's normal gap between orders, otherwise 7 days) and <strong>Promises</strong> (dates the agent promised to come back).</li>
+                <li>A customer stays on the list until the agent records a payment or a sale, or answers: <em>Later / Promise</em> (date, optional time and amount, at most 7 days ahead) or <em>Not done</em> (shop closed, refused with a reason, or other with a note). A promise not kept by its date shows as <strong>broken</strong>.</li>
+                <li>Push reminders: a morning summary (09:00), an evening "still pending" (18:00), and 30 minutes before a promise that has a time. These need the server cron running <code>php artisan schedule:run</code> every minute.</li>
+                <li>Answers are saved as history (table <code>customer_followups</code>); nothing here posts to the ledger or changes a balance.</li>
+            </ul>
         </section>
 
         <section id="commission" class="bg-white rounded-xl shadow-card p-6">

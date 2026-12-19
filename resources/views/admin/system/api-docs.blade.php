@@ -385,6 +385,32 @@ JSON,
         </section>
 
         {{-- ============================================================ --}}
+        {{-- TASKS ("Aaj ka Kaam") --}}
+        {{-- ============================================================ --}}
+        <section id="tasks" class="bg-white rounded-xl shadow-card p-6">
+            <h2 class="text-xl font-bold text-gray-900 mb-3"><i class="fas fa-list-check text-blue-600 mr-2"></i> Tasks ("Aaj ka Kaam")</h2>
+
+            @include('admin.system._endpoint', [
+                'method' => 'GET', 'path' => '/tasks', 'auth' => true,
+                'description' => 'The agent\'s daily list, worked out live from the ledger for the agent\'s own customers: recovery (owes money, oldest unpaid invoice older than the customer\'s credit days or the agent_tasks.recovery_after_days Setting, default 3), order (no order for longer than usual: 1.5x the customer\'s average gap, 3-30 days, else agent_tasks.order_gap_days, default 7) and promises (a "promised" answer whose day has come; is_broken when the day has passed unkept). A customer leaves the list once a payment/sale is recorded today or the agent answers. Returns summary {recovery, order, promises, broken, answered_today, done_today, pending_total}, the three lists, and settings {max_postpone_days, ...}.',
+            ])
+            @include('admin.system._endpoint', [
+                'method' => 'POST', 'path' => '/tasks/{customer_id}/respond', 'auth' => true,
+                'description' => 'Record the agent\'s answer on one of their customers (403 for someone else\'s). Saved as a new customer_followups row (history is kept). Returns the new summary.',
+                'body' => [
+                    'kind' => 'in: recovery,order - required',
+                    'outcome' => 'in: promised,shop_closed,refused,other - required',
+                    'follow_up_date' => 'Y-m-d, required when promised; today .. today + max_postpone_days (default 7)',
+                    'follow_up_time' => 'H:i, optional (sends a push 30 minutes before)',
+                    'promised_amount' => 'numeric, optional',
+                    'reason' => 'string, required when refused (has_stock, competitor, rates, quality, no_money, owner_away, other)',
+                    'note' => 'string, required when other',
+                ],
+            ])
+            <p class="text-sm text-gray-600 mt-3">Pushes (type <code>task_morning</code>, <code>task_evening</code>, <code>task_promise</code>) are sent by <code>php artisan agents:task-reminders</code>, scheduled every 5 minutes - production needs the <code>schedule:run</code> cron.</p>
+        </section>
+
+        {{-- ============================================================ --}}
         {{-- COMMISSIONS --}}
         {{-- ============================================================ --}}
         <section id="commissions" class="bg-white rounded-xl shadow-card p-6">

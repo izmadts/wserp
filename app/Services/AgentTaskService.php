@@ -1,0 +1,289 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Customer;
+use App\Models\CustomerFollowup;
+use App\Models\CustomerPayment;
+use App\Models\Sale;
+use App\Models\SalePayment;
+use App\Models\Setting;
+use App\Models\User;
+use Carbon\Carbon;
+use Illuminate\Support\Collection;
+
+/**
+ * Builds a sales agent's "Aaj ka Kaam" (today's tasks) list for the Sale
+ * Agent app, worked out live from the ledger every time - nothing is
+ * generated or stored per day, so it can never go stale.
+ *
+ * Covers the agent's own customers (customers.created_by_agent_id, the same
+ * set the agent API lets them see) and puts each one in at most one place
+ * per kind:
+ *
+ *  - recovery: still owes money (balance minus payments waiting for admin
+ *    approval) and the oldest unpaid invoice is older than the customer's
+ *    credit days (or the agent_tasks.recovery_after_days Setting).
+ *  - order: active customer who hasn't ordered for longer than usual. "Usual"
+ *    is per customer: 1.5x their average gap between orders (needs 3+ order
+ *    days, clamped to 3-30 days); otherwise the agent_tasks.order_gap_days
+ *    Setting (default 7).
+ *  - promises: the agent's latest answer was "promised" (wada / come back
+ *    later) and that date has arrived. A promise is kept as soon as a
+ *    payment (recovery) or a sale (order) is recorded after it was made; a
+ *    promise whose day has passed unkept is "broken" and stays until the
+ *    agent answers again.
+ *
+ * A customer drops off today's list once something happened today: a
+ * payment/sale was recorded (done) or the agent answered "shop closed" /
+ * "refused" / "other" (answered). A promise for a later day hides it until
+ * that day.
+ */
+class AgentTaskService
+{
+    public function settings(): array
+    {
+        $int = fn (string $key, int $default) => max(1, (int) (Setting::get($key) ?: $default));
+
+        return [
+            'order_gap_days' => $int('agent_tasks.order_gap_days', 7),
+            'recovery_after_days' => $int('agent_tasks.recovery_after_days', 3),
+            'max_postpone_days' => $int('agent_tasks.max_postpone_days', 7),
+            'morning_time' => Setting::get('agent_tasks.morning_time') ?: '09:00',
+            'evening_time' => Setting::get('agent_tasks.evening_time') ?: '18:00',
+        ];
+    }
+
+    public function build(User $agent, ?Carbon $now = null): array
+    {
+        $now = $now ? $now->copy() : now();
+        $todayStart = $now->copy()->startOfDay();
+        $todayEnd = $now->copy()->endOfDay();
+        $settings = $this->settings();
+
+        $customers = Customer::where('created_by_agent_id', $agent->id)
+            ->get(['id', 'code', 'name', 'phone', 'mobile', 'address', 'city', 'is_active', 'credit_days', 'created_at'])
+            ->keyBy('id');
+
+        $empty = ['summary' => $this->summary([], [], [], 0, 0), 'recovery' => [], 'order' => [], 'promises' => [], 'settings' => $settings];
+        if ($customers->isEmpty()) {
+            return $empty;
+        }
+        $ids = $customers->keys()->all();
+
+        // ---- Money owed -------------------------------------------------
+        $stats = Customer::ledgerStats();
+        $pending = SalePayment::where('status', 'pending')->whereIn('customer_id', $ids)
+            ->selectRaw('customer_id, SUM(amount) s')->groupBy('customer_id')->pluck('s', 'customer_id');
+        $oldestDue = Sale::whereIn('customer_id', $ids)->whereIn('status', ['confirmed', 'partial'])
+            ->where('due_amount', '>', 0.01)
+            ->selectRaw('customer_id, MIN(sale_date) d')->groupBy('customer_id')->pluck('d', 'customer_id');
+
+        // ---- Orders -----------------------------------------------------
+        $saleDates = Sale::whereIn('customer_id', $ids)->where('status', '!=', 'cancelled')
+            ->orderByDesc('sale_date')->get(['customer_id', 'sale_date'])
+            ->groupBy('customer_id')
+            ->map(fn ($rows) => $rows->map(fn ($r) => Carbon::parse($r->sale_date)->startOfDay())
+                ->unique(fn ($d) => $d->toDateString())->values()->take(8));
+
+        // ---- What happened (for done-today and kept promises) -----------
+        $lastPaymentAt = $this->maxBy([
+            SalePayment::where('status', '!=', 'rejected')->whereIn('customer_id', $ids)
+                ->selectRaw('customer_id, MAX(created_at) t')->groupBy('customer_id')->pluck('t', 'customer_id'),
+            CustomerPayment::whereIn('customer_id', $ids)
+                ->selectRaw('customer_id, MAX(created_at) t')->groupBy('customer_id')->pluck('t', 'customer_id'),
+        ]);
+        $lastSaleAt = Sale::whereIn('customer_id', $ids)->where('status', '!=', 'cancelled')
+            ->selectRaw('customer_id, MAX(created_at) t')->groupBy('customer_id')->pluck('t', 'customer_id')
+            ->map(fn ($t) => Carbon::parse($t));
+
+        // ---- The agent's answers: latest per customer+kind, plus history -
+        $followups = CustomerFollowup::where('agent_id', $agent->id)->whereIn('customer_id', $ids)
+            ->orderByDesc('id')->get()
+            ->groupBy(fn ($f) => $f->customer_id . '|' . $f->kind);
+
+        $recovery = $order = $promises = [];
+        $answered = $done = 0;
+
+        foreach ($customers as $id => $customer) {
+            foreach (CustomerFollowup::KINDS as $kind) {
+                $fulfilledAt = $kind === 'recovery' ? ($lastPaymentAt[$id] ?? null) : ($lastSaleAt[$id] ?? null);
+                $history = $followups->get($id . '|' . $kind, collect());
+                $latest = $history->first();
+
+                // Done today: a payment / sale was recorded today.
+                $doneToday = $fulfilledAt && $fulfilledAt->gte($todayStart);
+
+                // Promises made since the last payment/sale (how often put off).
+                $putOffCount = $history->filter(fn ($f) => $f->outcome === 'promised'
+                    && (!$fulfilledAt || $f->created_at->gt($fulfilledAt)))->count();
+
+                if ($latest && !$doneToday) {
+                    $kept = $fulfilledAt && $fulfilledAt->gte($latest->created_at);
+                    if ($latest->outcome === 'promised' && !$kept) {
+                        if ($latest->follow_up_at && $latest->follow_up_at->gt($todayEnd)) {
+                            continue; // promised for a later day: hidden until then
+                        }
+                        $promises[] = $this->item($customer, $kind, $stats, $pending, $oldestDue, $saleDates, $now, $settings) + [
+                            'promise' => [
+                                'id' => $latest->id,
+                                'follow_up_at' => optional($latest->follow_up_at)->toIso8601String(),
+                                'has_time' => (bool) $latest->has_time,
+                                'amount' => $latest->promised_amount !== null ? (float) $latest->promised_amount : null,
+                                'note' => $latest->note,
+                                'is_broken' => $latest->follow_up_at && $latest->follow_up_at->lt($todayStart),
+                                'made_at' => $latest->created_at->toIso8601String(),
+                            ],
+                            'put_off_count' => $putOffCount,
+                        ];
+                        continue;
+                    }
+                    if ($latest->outcome !== 'promised' && $latest->created_at->gte($todayStart)) {
+                        $answered++; // shop closed / refused / other - answered for today
+                        continue;
+                    }
+                }
+
+                $item = $this->item($customer, $kind, $stats, $pending, $oldestDue, $saleDates, $now, $settings);
+                $item['put_off_count'] = $putOffCount;
+                $item['last_answer'] = $latest ? [
+                    'outcome' => $latest->outcome,
+                    'reason' => $latest->reason,
+                    'note' => $latest->note,
+                    'at' => $latest->created_at->toIso8601String(),
+                ] : null;
+
+                if ($kind === 'recovery') {
+                    $owes = $item['outstanding'] > 0.01;
+                    $dueLongEnough = $item['oldest_due_days'] === null
+                        || $item['oldest_due_days'] >= ($customer->credit_days > 0 ? (int) $customer->credit_days : $settings['recovery_after_days']);
+                    if ($doneToday) {
+                        $done++; // collected today (even if that cleared the balance)
+                    } elseif ($owes && $dueLongEnough) {
+                        $recovery[] = $item;
+                    }
+                } else {
+                    if (!$customer->is_active) {
+                        continue;
+                    }
+                    if ($doneToday) {
+                        $done++;
+                    } elseif ($item['days_since_order'] >= $item['expected_gap']) {
+                        $order[] = $item;
+                    }
+                }
+            }
+        }
+
+        usort($recovery, fn ($a, $b) => [$b['oldest_due_days'] ?? 0, $b['outstanding']] <=> [$a['oldest_due_days'] ?? 0, $a['outstanding']]);
+        // Recently lapsed first (easiest to win back); long-dormant customers
+        // sink to the bottom instead of burying the list.
+        usort($order, fn ($a, $b) => ($a['days_since_order'] / $a['expected_gap']) <=> ($b['days_since_order'] / $b['expected_gap']));
+        usort($promises, fn ($a, $b) => [$b['promise']['is_broken'], $a['promise']['follow_up_at']] <=> [$a['promise']['is_broken'], $b['promise']['follow_up_at']]);
+
+        return [
+            'summary' => $this->summary($recovery, $order, $promises, $answered, $done),
+            'recovery' => $recovery,
+            'order' => $order,
+            'promises' => $promises,
+            'settings' => $settings,
+        ];
+    }
+
+    /**
+     * Saves an agent's answer for one customer. Validation (who owns the
+     * customer, allowed values, date window) happens in the controller.
+     */
+    public function respond(User $agent, Customer $customer, array $data): CustomerFollowup
+    {
+        $followUpAt = null;
+        $hasTime = false;
+        if ($data['outcome'] === 'promised') {
+            $hasTime = !empty($data['follow_up_time']);
+            $followUpAt = Carbon::parse($data['follow_up_date'] . ' ' . ($hasTime ? $data['follow_up_time'] : '00:00'));
+        }
+
+        return CustomerFollowup::create([
+            'agent_id' => $agent->id,
+            'customer_id' => $customer->id,
+            'kind' => $data['kind'],
+            'outcome' => $data['outcome'],
+            'follow_up_at' => $followUpAt,
+            'has_time' => $hasTime,
+            'promised_amount' => $data['outcome'] === 'promised' && !empty($data['promised_amount']) ? $data['promised_amount'] : null,
+            'reason' => $data['reason'] ?? null,
+            'note' => $data['note'] ?? null,
+        ]);
+    }
+
+    private function item(Customer $customer, string $kind, Collection $stats, Collection $pending, Collection $oldestDue, Collection $saleDates, Carbon $now, array $settings): array
+    {
+        $id = $customer->id;
+        $outstanding = round((float) ($stats[$id]['balance'] ?? 0) - (float) ($pending[$id] ?? 0), 2);
+        $oldest = isset($oldestDue[$id]) ? (int) Carbon::parse($oldestDue[$id])->startOfDay()->diffInDays($now->copy()->startOfDay()) : null;
+
+        $dates = $saleDates[$id] ?? collect();
+        $last = $dates->first();
+        $since = (int) ($last ?? $customer->created_at->copy()->startOfDay())->diffInDays($now->copy()->startOfDay());
+
+        // Usual gap between orders: needs 3+ distinct order days.
+        $expected = $settings['order_gap_days'];
+        $personal = false;
+        if ($dates->count() >= 3) {
+            $gaps = [];
+            for ($i = 0; $i < $dates->count() - 1; $i++) {
+                $gaps[] = $dates[$i + 1]->diffInDays($dates[$i]);
+            }
+            $expected = (int) min(30, max(3, round(array_sum($gaps) / count($gaps) * 1.5)));
+            $personal = true;
+        }
+
+        return [
+            'kind' => $kind,
+            'customer' => [
+                'id' => $id,
+                'code' => $customer->code,
+                'name' => $customer->name,
+                'phone' => $customer->phone ?: $customer->mobile,
+                'address' => $customer->address,
+                'city' => $customer->city,
+                'is_active' => (bool) $customer->is_active,
+            ],
+            'outstanding' => $outstanding,
+            'pending_payments' => round((float) ($pending[$id] ?? 0), 2),
+            'oldest_due_days' => $oldest,
+            'last_order_date' => $last?->toDateString(),
+            'days_since_order' => $since,
+            'expected_gap' => $expected,
+            'expected_gap_is_personal' => $personal,
+        ];
+    }
+
+    private function summary(array $recovery, array $order, array $promises, int $answered, int $done): array
+    {
+        return [
+            'recovery' => count($recovery),
+            'order' => count($order),
+            'promises' => count($promises),
+            'broken' => count(array_filter($promises, fn ($p) => $p['promise']['is_broken'])),
+            'answered_today' => $answered,
+            'done_today' => $done,
+            'pending_total' => count($recovery) + count($order) + count($promises),
+        ];
+    }
+
+    /** Latest timestamp per customer across several [customer_id => time] maps. */
+    private function maxBy(array $maps): Collection
+    {
+        $out = collect();
+        foreach ($maps as $map) {
+            foreach ($map as $id => $t) {
+                $t = Carbon::parse($t);
+                if (!isset($out[$id]) || $t->gt($out[$id])) {
+                    $out[$id] = $t;
+                }
+            }
+        }
+        return $out;
+    }
+}

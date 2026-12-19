@@ -38,6 +38,10 @@ class SaleController extends ApiController
         if ($request->boolean('has_due')) {
             $query->where('due_amount', '>', 0)->whereNotIn('status', ['cancelled', 'paid']);
         }
+        // One customer's invoices (the app's "Aaj ka Kaam" recovery button).
+        if ($request->filled('customer_id')) {
+            $query->where('customer_id', (int) $request->customer_id);
+        }
         if ($request->filled('search')) {
             $term = trim($request->search);
             $query->where(function ($q) use ($term) {

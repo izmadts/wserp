@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\Agent\GoldenClubController;
 use App\Http\Controllers\Api\Agent\NotificationController;
 use App\Http\Controllers\Api\Agent\PaymentController;
 use App\Http\Controllers\Api\Agent\CompanyController;
+use App\Http\Controllers\Api\Agent\TaskController;
 
 // ============================================================
 // SALE AGENT MOBILE APP API (Flutter) - /api/v1/agent/*
@@ -39,6 +40,10 @@ Route::prefix('agent')->name('api.agent.')->group(function () {
         Route::post('/device-token', [AuthController::class, 'updateDeviceToken'])->name('device-token');
 
         Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+
+        // "Aaj ka Kaam": recovery / order follow-up / promise list + the agent's answers
+        Route::get('/tasks', [TaskController::class, 'index'])->name('tasks.index');
+        Route::post('/tasks/{customer}/respond', [TaskController::class, 'respond'])->name('tasks.respond');
 
         Route::prefix('notifications')->name('notifications.')->group(function () {
             Route::get('/', [NotificationController::class, 'index'])->name('index');
