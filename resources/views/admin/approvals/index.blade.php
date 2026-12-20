@@ -145,5 +145,70 @@
             </table>
         </div>
     </div>
+
+    {{-- Sale Agent app: "stop this customer" requests. Approving only marks
+         the customer inactive - balance/ledger untouched, recovery goes on. --}}
+    <div class="bg-white rounded-xl shadow-card overflow-hidden">
+        <div class="px-6 py-4 border-b border-gray-200">
+            <span class="text-sm font-medium text-gray-700">
+                <i class="fas fa-user-slash text-gray-400 mr-2"></i> Customer Stop Requests
+            </span>
+            <span class="ml-2 text-sm text-gray-500">{{ $stopRequests->count() }} pending</span>
+            <span class="block text-xs text-gray-400 mt-1">Approve marks the customer inactive (no more order reminders). Any balance still owed stays on the agent's recovery list. Reactivate any time from Customers &gt; Edit.</span>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead class="bg-gray-50">
+                    <tr class="text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        <th class="py-3 px-4">Customer</th>
+                        <th class="py-3 px-4">Agent</th>
+                        <th class="py-3 px-4">Reason</th>
+                        <th class="py-3 px-4 text-right">Balance</th>
+                        <th class="py-3 px-4">Submitted</th>
+                        <th class="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">
+                    @forelse($stopRequests as $stop)
+                    @php $bal = (float) ($stopBalances[$stop->customer_id]['balance'] ?? 0); @endphp
+                    <tr class="hover:bg-gray-50 align-top">
+                        <td class="py-3 px-4">
+                            @if($stop->customer)
+                            <a href="{{ route('admin.customers.show', $stop->customer) }}" class="font-medium text-blue-600 hover:underline">{{ $stop->customer->name }}</a>
+                            <span class="block text-xs text-gray-400">{{ $stop->customer->code }}{{ $stop->customer->city ? ' · ' . $stop->customer->city : '' }}</span>
+                            @else - @endif
+                        </td>
+                        <td class="py-3 px-4">{{ $stop->agent->name ?? '-' }}</td>
+                        <td class="py-3 px-4">
+                            <span class="font-medium">{{ $stop->reason_label }}</span>
+                            <span class="block text-xs text-gray-500">{{ $stop->note }}</span>
+                        </td>
+                        <td class="py-3 px-4 text-right font-medium {{ $bal > 0.01 ? 'text-red-600' : 'text-gray-400' }}">Rs. {{ number_format($bal, 2) }}</td>
+                        <td class="py-3 px-4 text-gray-500">{{ $stop->created_at->format('d-m-Y H:i') }}</td>
+                        <td class="py-3 px-4">
+                            <div class="flex justify-end gap-2">
+                                <form action="{{ route('admin.approvals.stop-requests.approve', $stop) }}" method="POST" onsubmit="return confirm('Stop this customer (mark inactive)?');">
+                                    @csrf
+                                    <button type="submit" class="px-3 py-1.5 bg-green-600 text-white text-xs rounded-lg hover:bg-green-700 transition-colors duration-200">
+                                        <i class="fas fa-check mr-1"></i> Approve
+                                    </button>
+                                </form>
+                                <form action="{{ route('admin.approvals.stop-requests.reject', $stop) }}" method="POST" onsubmit="var n = prompt('Reason for rejecting (optional, sent to the agent):', ''); if (n === null) return false; this.review_note.value = n; return true;">
+                                    @csrf
+                                    <input type="hidden" name="review_note" value="">
+                                    <button type="submit" class="px-3 py-1.5 bg-red-600 text-white text-xs rounded-lg hover:bg-red-700 transition-colors duration-200">
+                                        <i class="fas fa-times mr-1"></i> Reject
+                                    </button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    @empty
+                    <tr><td colspan="6" class="text-center py-10 text-gray-400"><i class="fas fa-check-circle text-green-400 text-2xl block mb-2"></i> No pending stop requests</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
 </div>
 @endsection

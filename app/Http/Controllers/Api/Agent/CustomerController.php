@@ -186,7 +186,10 @@ class CustomerController extends ApiController
             $validated['customer_group_id'] = $groupId;
         }
 
-        $validated['is_active'] = $request->boolean('is_active');
+        // Agents cannot stop or restart a customer themselves: that goes
+        // through a stop request an admin approves (POST /tasks/{customer}/
+        // stop-request). Older app versions still send is_active - ignored.
+        unset($validated['is_active']);
 
         $customer->update($validated);
 

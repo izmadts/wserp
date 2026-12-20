@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Customer;
 use App\Models\CustomerFollowup;
 use App\Models\CustomerPayment;
+use App\Models\CustomerStopRequest;
 use App\Models\Sale;
 use App\Models\SalePayment;
 use App\Models\Setting;
@@ -34,6 +35,11 @@ use Illuminate\Support\Collection;
  *    promise whose day has passed unkept is "broken" and stays until the
  *    agent answers again.
  *
+ * A customer the agent has asked to stop (CustomerStopRequest, pending admin
+ * approval) leaves the order list at once; once approved the customer is
+ * inactive and stays off it. Money still owed keeps it on the recovery list
+ * either way - stopping a customer never stops the collection.
+ *
  * A customer drops off today's list once something happened today: a
  * payment/sale was recorded (done) or the agent answered "shop closed" /
  * "refused" / "other" (answered). A promise for a later day hides it until
@@ -41,6 +47,14 @@ use Illuminate\Support\Collection;
  */
 class AgentTaskService
 {
+    /** customer_id => true for customers with a pending stop request (set per build()). */
+    private Collection $stopPending;
+
+    public function __construct()
+    {
+        $this->stopPending = collect();
+    }
+
     public function settings(): array
     {
         $int = fn (string $key, int $default) => max(1, (int) (Setting::get($key) ?: $default));
@@ -65,7 +79,8 @@ class AgentTaskService
             ->get(['id', 'code', 'name', 'phone', 'mobile', 'address', 'city', 'is_active', 'credit_days', 'created_at'])
             ->keyBy('id');
 
-        $empty = ['summary' => $this->summary([], [], [], 0, 0), 'recovery' => [], 'order' => [], 'promises' => [], 'settings' => $settings];
+        $this->stopPending = collect();
+        $empty = ['summary' => $this->summary([], [], [], 0, 0) + ['stop_pending' => 0], 'recovery' => [], 'order' => [], 'promises' => [], 'stop_requests' => [], 'settings' => $settings];
         if ($customers->isEmpty()) {
             return $empty;
         }
@@ -96,6 +111,12 @@ class AgentTaskService
         $lastSaleAt = Sale::whereIn('customer_id', $ids)->where('status', '!=', 'cancelled')
             ->selectRaw('customer_id, MAX(created_at) t')->groupBy('customer_id')->pluck('t', 'customer_id')
             ->map(fn ($t) => Carbon::parse($t));
+
+        // ---- Stop requests: a pending one hides the customer from orders -
+        $stopRequests = CustomerStopRequest::where('agent_id', $agent->id)->whereIn('customer_id', $ids)
+            ->where(fn ($q) => $q->where('status', 'pending')->orWhere('reviewed_at', '>=', $now->copy()->subDays(14)))
+            ->orderByDesc('id')->get();
+        $this->stopPending = $stopRequests->where('status', 'pending')->pluck('customer_id')->flip();
 
         // ---- The agent's answers: latest per customer+kind, plus history -
         $followups = CustomerFollowup::where('agent_id', $agent->id)->whereIn('customer_id', $ids)
@@ -163,7 +184,7 @@ class AgentTaskService
                         $recovery[] = $item;
                     }
                 } else {
-                    if (!$customer->is_active) {
+                    if (!$customer->is_active || isset($this->stopPending[$id])) {
                         continue;
                     }
                     if ($doneToday) {
@@ -182,12 +203,40 @@ class AgentTaskService
         usort($promises, fn ($a, $b) => [$b['promise']['is_broken'], $a['promise']['follow_up_at']] <=> [$a['promise']['is_broken'], $b['promise']['follow_up_at']]);
 
         return [
-            'summary' => $this->summary($recovery, $order, $promises, $answered, $done),
+            'summary' => $this->summary($recovery, $order, $promises, $answered, $done) + ['stop_pending' => $this->stopPending->count()],
             'recovery' => $recovery,
             'order' => $order,
             'promises' => $promises,
+            'stop_requests' => $stopRequests->map(fn ($r) => [
+                'id' => $r->id,
+                'customer_id' => $r->customer_id,
+                'customer_name' => $customers[$r->customer_id]->name ?? null,
+                'reason' => $r->reason,
+                'note' => $r->note,
+                'status' => $r->status,
+                'review_note' => $r->review_note,
+                'created_at' => $r->created_at->toIso8601String(),
+                'reviewed_at' => optional($r->reviewed_at)->toIso8601String(),
+            ])->values()->all(),
             'settings' => $settings,
         ];
+    }
+
+    /**
+     * An agent asks for a customer to be stopped. Nothing changes on the
+     * customer until an admin approves it (Admin\ApprovalController).
+     * Ownership, "already inactive" and "already pending" are checked in the
+     * controller.
+     */
+    public function requestStop(User $agent, Customer $customer, string $reason, string $note): CustomerStopRequest
+    {
+        return CustomerStopRequest::create([
+            'customer_id' => $customer->id,
+            'agent_id' => $agent->id,
+            'reason' => $reason,
+            'note' => $note,
+            'status' => 'pending',
+        ]);
     }
 
     /**
@@ -248,6 +297,7 @@ class AgentTaskService
                 'address' => $customer->address,
                 'city' => $customer->city,
                 'is_active' => (bool) $customer->is_active,
+                'stop_pending' => isset($this->stopPending[$id]),
             ],
             'outstanding' => $outstanding,
             'pending_payments' => round((float) ($pending[$id] ?? 0), 2),

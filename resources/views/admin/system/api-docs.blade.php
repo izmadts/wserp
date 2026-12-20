@@ -407,7 +407,15 @@ JSON,
                     'note' => 'string, required when other',
                 ],
             ])
-            <p class="text-sm text-gray-600 mt-3">Pushes (type <code>task_morning</code>, <code>task_evening</code>, <code>task_promise</code>) are sent by <code>php artisan agents:task-reminders</code>, scheduled every 5 minutes - production needs the <code>schedule:run</code> cron.</p>
+            @include('admin.system._endpoint', [
+                'method' => 'POST', 'path' => '/tasks/{customer_id}/stop-request', 'auth' => true,
+                'description' => 'Ask admin to stop (deactivate) one of the agent\'s customers (403 for someone else\'s). Nothing changes until an admin approves it in Pending Approvals; while pending the customer is left off the order list (customer.stop_pending is true on its items). 422 if the customer is already inactive or already has a pending request. GET /tasks returns stop_requests: the agent\'s pending ones plus those decided in the last 14 days {id, customer_id, customer_name, reason, note, status: pending|approved|rejected, review_note, created_at, reviewed_at}, and summary.stop_pending. Agents can no longer change is_active through PUT /customers/{id} - it is ignored.',
+                'body' => [
+                    'reason' => 'in: closed_permanently,moved,competitor,bad_payer,not_interested,other - required',
+                    'note' => 'string 3-500 - required',
+                ],
+            ])
+            <p class="text-sm text-gray-600 mt-3">Pushes (type <code>task_morning</code>, <code>task_evening</code>, <code>task_promise</code>, and <code>task_stop_approved</code> / <code>task_stop_rejected</code> when admin decides a stop request) are sent by <code>php artisan agents:task-reminders</code>, scheduled every 5 minutes - production needs the <code>schedule:run</code> cron.</p>
         </section>
 
         {{-- ============================================================ --}}

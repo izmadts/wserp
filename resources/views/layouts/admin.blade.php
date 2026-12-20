@@ -160,7 +160,7 @@
                                 ['route' => 'admin.customers.index', 'is' => 'admin.customers.*', 'icon' => 'fa-users', 'label' => 'Customers', 'module' => 'customers'],
                                 ['route' => 'admin.sales.index', 'is' => 'admin.sales.*', 'icon' => 'fa-shopping-bag', 'label' => 'Sales', 'module' => 'sales'],
                                 ['route' => 'admin.sales-returns.index', 'is' => 'admin.sales-returns.*', 'icon' => 'fa-undo-alt', 'label' => 'Sales Returns', 'module' => 'sales-returns'],
-                                ['route' => 'admin.approvals.index', 'is' => 'admin.approvals.*', 'icon' => 'fa-clipboard-check', 'label' => 'Pending Approvals', 'badge' => $pendingApprovals = App\Models\Sale::where('status', 'draft')->count() + App\Models\SalePayment::where('status', 'pending')->count(), 'badgeColor' => 'bg-yellow-500', 'module' => 'approvals'],
+                                ['route' => 'admin.approvals.index', 'is' => 'admin.approvals.*', 'icon' => 'fa-clipboard-check', 'label' => 'Pending Approvals', 'badge' => $pendingApprovals = App\Models\Sale::where('status', 'draft')->count() + App\Models\SalePayment::where('status', 'pending')->count() + App\Models\CustomerStopRequest::where('status', 'pending')->count(), 'badgeColor' => 'bg-yellow-500', 'module' => 'approvals'],
                             ],
                         ],
                         [
@@ -169,6 +169,7 @@
                             'links' => [
                                 ['route' => 'admin.agents.index', 'is' => 'admin.agents.*', 'icon' => 'fa-user-tie', 'label' => 'Agents', 'badge' => $pendingAgents = App\Models\User::where('role', 'sales_agent')->where('is_active', false)->whereNull('approved_at')->count(), 'badgeColor' => 'bg-yellow-500', 'module' => 'agents'],
                                 ['route' => 'admin.agents.pending', 'is' => 'admin.agents.pending', 'icon' => 'fa-clock', 'label' => 'Pending Approvals', 'badge' => $pendingAgents, 'badgeColor' => 'bg-yellow-500', 'module' => 'agents'],
+                                ['route' => 'admin.agents.followups', 'is' => 'admin.agents.followups', 'icon' => 'fa-tasks', 'label' => 'Agent Follow-ups', 'module' => 'agents'],
                             ],
                         ],
                         [
@@ -427,9 +428,9 @@
                             ] : null,
                             (auth()->user() && auth()->user()->hasPermission('approvals', 'view')) ? [
                                 'label' => 'Pending Approvals', 'icon' => 'fa-clipboard-check', 'color' => 'text-yellow-500',
-                                'count' => $pendingApprovals ?? (App\Models\Sale::where('status', 'draft')->count() + App\Models\SalePayment::where('status', 'pending')->count()),
+                                'count' => $pendingApprovals ?? (App\Models\Sale::where('status', 'draft')->count() + App\Models\SalePayment::where('status', 'pending')->count() + App\Models\CustomerStopRequest::where('status', 'pending')->count()),
                                 'route' => 'admin.approvals.index',
-                                'text' => 'sale(s)/payment(s) submitted via the agent app or customer API awaiting confirmation',
+                                'text' => 'sale(s)/payment(s)/customer stop request(s) from the agent app or customer API awaiting confirmation',
                             ] : null,
                         ]));
                         $notifTotal = collect($notifItems)->sum('count');

@@ -121,7 +121,9 @@ class CustomerController extends Controller
             'customer_group_id' => 'nullable|exists:customer_groups,id',
         ]);
 
-        $validated['is_active'] = $validated['is_active'] ?? false;
+        // Agents cannot stop or restart a customer themselves; an admin does
+        // that (or approves the agent's stop request from the app).
+        unset($validated['is_active']);
 
         $customer->update($validated);
 

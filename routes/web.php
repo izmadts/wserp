@@ -58,6 +58,7 @@ use App\Http\Controllers\Agent\PayslipController as AgentPayslipController;
 
 // Admin Agent Management
 use App\Http\Controllers\Admin\AgentManagementController;
+use App\Http\Controllers\Admin\AgentFollowupController;
 
 /*
 |--------------------------------------------------------------------------
@@ -239,6 +240,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
     Route::prefix('agents')->name('agents.')->middleware('permission:agents,view')->group(function () {
         Route::get('/', [AgentManagementController::class, 'index'])->name('index');
         Route::get('/pending', [AgentManagementController::class, 'pending'])->name('pending');
+        // Must stay above /{user}, or "followups" is taken as a user id.
+        Route::get('/followups', [AgentFollowupController::class, 'index'])->name('followups');
         Route::get('/create', [AgentManagementController::class, 'create'])->middleware('permission:agents,create')->name('create');
         Route::post('/', [AgentManagementController::class, 'store'])->middleware('permission:agents,create')->name('store');
         Route::get('/{user}/approve', [AgentManagementController::class, 'approve'])->middleware('permission:agents,edit')->name('approve');
@@ -359,6 +362,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
         Route::get('/', [ApprovalController::class, 'index'])->name('index');
         Route::post('/payments/{payment}/approve', [ApprovalController::class, 'approvePayment'])->middleware('permission:approvals,create')->name('payments.approve');
         Route::post('/payments/{payment}/reject', [ApprovalController::class, 'rejectPayment'])->middleware('permission:approvals,create')->name('payments.reject');
+        Route::post('/stop-requests/{stopRequest}/approve', [ApprovalController::class, 'approveStop'])->middleware('permission:approvals,create')->name('stop-requests.approve');
+        Route::post('/stop-requests/{stopRequest}/reject', [ApprovalController::class, 'rejectStop'])->middleware('permission:approvals,create')->name('stop-requests.reject');
     });
 
     // ==========================================

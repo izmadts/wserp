@@ -405,6 +405,15 @@
                 <li>A customer stays on the list until the agent records a payment or a sale, or answers: <em>Later / Promise</em> (date, optional time and amount, at most 7 days ahead) or <em>Not done</em> (shop closed, refused with a reason, or other with a note). A promise not kept by its date shows as <strong>broken</strong>.</li>
                 <li>Push reminders: a morning summary (09:00), an evening "still pending" (17:00), and 30 minutes before a promise that has a time. These need the server cron running <code>php artisan schedule:run</code> every 5 minutes.</li>
                 <li>Answers are saved as history (table <code>customer_followups</code>); nothing here posts to the ledger or changes a balance.</li>
+                <li><strong>Agent Follow-ups</strong> (Agents &rarr; Agent Follow-ups) lists every answer with filters (dates up to 92 days, agent, recovery/order, answer, promise status) and a per-agent total. Promise status: <em>Kept</em> = a payment (recovery) or sale (order) was recorded before the agent's next answer on that customer; <em>Postponed</em> = the agent answered again first; <em>Broken</em> = the date passed with neither; <em>Open</em> = the date has not come yet.</li>
+            </ul>
+            <p class="font-semibold text-gray-800 text-sm mt-4 mb-1">Stopping a customer (agent request &rarr; admin approval, no ledger posting)</p>
+            <ul class="list-disc pl-6 space-y-1 text-gray-700 text-sm leading-6">
+                <li>Agents can no longer mark a customer active/inactive themselves (app or web portal): editing a customer keeps its current status.</li>
+                <li>From the app's <em>Not done</em> sheet the agent sends a <strong>stop request</strong> with a reason (shop closed permanently, moved, buys from a competitor, does not pay, not interested, other) and a required note. The customer leaves the agent's Orders list straight away while the request waits. Only one pending request per customer.</li>
+                <li>Admin decides under Sales &rarr; Pending Approvals &rarr; <strong>Customer Stop Requests</strong> (counted in the Pending Approvals badge). The table shows the customer's current balance.</li>
+                <li><strong>Approve</strong>: the customer becomes inactive (no more order reminders). Its ledger, balance and history are untouched, and any money still owed stays on the agent's Recovery list until collected. <strong>Reject</strong> (optional note): the customer stays active and returns to the Orders list. Either way the agent gets a push notification.</li>
+                <li>To restart a stopped customer, tick Active in Customers &rarr; Edit (admin).</li>
             </ul>
         </section>
 

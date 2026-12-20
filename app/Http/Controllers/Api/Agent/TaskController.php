@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Agent;
 
 use App\Models\Customer;
 use App\Models\CustomerFollowup;
+use App\Models\CustomerStopRequest;
 use App\Services\AgentTaskService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -63,5 +64,35 @@ class TaskController extends ApiController
             'id' => $followup->id,
             'summary' => $this->tasks->build($this->agent())['summary'],
         ], 'Saved', 201);
+    }
+
+    // POST /tasks/{customer}/stop-request
+    // Asks admin to stop (deactivate) this customer. Nothing changes on the
+    // customer until an admin approves it in Pending Approvals.
+    public function stopRequest(Request $request, Customer $customer)
+    {
+        if ((int) $customer->created_by_agent_id !== (int) $this->agent()->id) {
+            return $this->error('You do not have access to this customer.', 403);
+        }
+
+        $data = $request->validate([
+            'reason' => ['required', Rule::in(array_keys(CustomerStopRequest::REASONS))],
+            'note' => ['required', 'string', 'min:3', 'max:500'],
+        ]);
+
+        if (!$customer->is_active) {
+            throw ValidationException::withMessages(['customer' => 'This customer is already stopped.']);
+        }
+        if (CustomerStopRequest::where('customer_id', $customer->id)->where('status', 'pending')->exists()) {
+            throw ValidationException::withMessages(['customer' => 'A stop request for this customer is already waiting for admin.']);
+        }
+
+        $stop = $this->tasks->requestStop($this->agent(), $customer, $data['reason'], trim($data['note']));
+
+        return $this->success([
+            'id' => $stop->id,
+            'status' => $stop->status,
+            'summary' => $this->tasks->build($this->agent())['summary'],
+        ], 'Sent to admin for approval', 201);
     }
 }

@@ -3,11 +3,15 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Customer;
+use App\Models\CustomerStopRequest;
 use App\Models\Sale;
 use App\Models\SalePayment;
 use App\Services\SaleService;
 use App\Services\FcmService;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Everything submitted by a sales agent (app or web portal) or a customer
@@ -43,7 +47,81 @@ class ApprovalController extends Controller
             ->orderByDesc('created_at')
             ->get();
 
-        return view('admin.approvals.index', compact('pendingSales', 'pendingPayments'));
+        $stopRequests = CustomerStopRequest::where('status', 'pending')
+            ->with('customer', 'agent')
+            ->orderByDesc('created_at')
+            ->get();
+        $stopBalances = $stopRequests->isEmpty() ? collect() : Customer::ledgerStats();
+
+        return view('admin.approvals.index', compact('pendingSales', 'pendingPayments', 'stopRequests', 'stopBalances'));
+    }
+
+    /**
+     * Agent asked to stop a customer: mark it inactive. Its ledger, balance
+     * and history are untouched, and money still owed stays on the agent's
+     * recovery list. Reactivate any time from Customers > Edit.
+     */
+    public function approveStop(CustomerStopRequest $stopRequest)
+    {
+        $done = DB::transaction(function () use ($stopRequest) {
+            $req = CustomerStopRequest::whereKey($stopRequest->id)->lockForUpdate()->first();
+            if (!$req || $req->status !== 'pending') {
+                return false;
+            }
+            $req->update(['status' => 'approved', 'reviewed_by' => Auth::id(), 'reviewed_at' => now()]);
+            $req->customer?->update(['is_active' => false]);
+            return true;
+        });
+
+        if (!$done) {
+            return back()->with('error', 'This request was already decided.');
+        }
+
+        $stopRequest->refresh();
+        if ($stopRequest->agent) {
+            $this->fcmService->sendToUser(
+                $stopRequest->agent,
+                'Customer stop approved',
+                "Admin approved stopping {$stopRequest->customer?->name}. It will no longer appear in your order list.",
+                ['type' => 'task_stop_approved', 'customer_id' => $stopRequest->customer_id]
+            );
+        }
+
+        return back()->with('success', "Customer {$stopRequest->customer?->name} stopped (marked inactive).");
+    }
+
+    public function rejectStop(Request $request, CustomerStopRequest $stopRequest)
+    {
+        $data = $request->validate(['review_note' => 'nullable|string|max:500']);
+
+        $done = DB::transaction(function () use ($stopRequest, $data) {
+            $req = CustomerStopRequest::whereKey($stopRequest->id)->lockForUpdate()->first();
+            if (!$req || $req->status !== 'pending') {
+                return false;
+            }
+            $req->update([
+                'status' => 'rejected', 'reviewed_by' => Auth::id(), 'reviewed_at' => now(),
+                'review_note' => $data['review_note'] ?? null,
+            ]);
+            return true;
+        });
+
+        if (!$done) {
+            return back()->with('error', 'This request was already decided.');
+        }
+
+        $stopRequest->refresh();
+        if ($stopRequest->agent) {
+            $this->fcmService->sendToUser(
+                $stopRequest->agent,
+                'Customer stop rejected',
+                "Admin did not approve stopping {$stopRequest->customer?->name}. Keep visiting this customer."
+                    . ($stopRequest->review_note ? " Note: {$stopRequest->review_note}" : ''),
+                ['type' => 'task_stop_rejected', 'customer_id' => $stopRequest->customer_id]
+            );
+        }
+
+        return back()->with('success', 'Stop request rejected; the customer stays active.');
     }
 
     public function approvePayment(SalePayment $payment)

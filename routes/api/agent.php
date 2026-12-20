@@ -44,6 +44,7 @@ Route::prefix('agent')->name('api.agent.')->group(function () {
         // "Aaj ka Kaam": recovery / order follow-up / promise list + the agent's answers
         Route::get('/tasks', [TaskController::class, 'index'])->name('tasks.index');
         Route::post('/tasks/{customer}/respond', [TaskController::class, 'respond'])->name('tasks.respond');
+        Route::post('/tasks/{customer}/stop-request', [TaskController::class, 'stopRequest'])->name('tasks.stop-request');
 
         Route::prefix('notifications')->name('notifications.')->group(function () {
             Route::get('/', [NotificationController::class, 'index'])->name('index');
