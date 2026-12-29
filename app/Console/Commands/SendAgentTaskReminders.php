@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\AgentNotification;
+use App\Models\AgentTaskSnapshot;
 use App\Models\CustomerFollowup;
 use App\Models\CustomerPayment;
 use App\Models\Sale;
@@ -12,6 +13,8 @@ use App\Services\AgentTaskService;
 use App\Services\FcmService;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Push reminders for the Sale Agent app's "Aaj ka Kaam" list. Scheduled
@@ -22,6 +25,9 @@ use Illuminate\Console\Command;
  *    unanswered;
  *  - a promise made with a time: 30 minutes before it (customer_followups.
  *    reminded_at marks it sent).
+ *
+ *  Also saves each agent's list once a day from the morning time on
+ *  (agent_task_snapshots) for the admin Agent Follow-ups report.
  *
  * Morning/evening are sent within two hours of their time only, so a late
  * deploy or a missed cron never sends a "good morning" at midnight. Once per
@@ -42,6 +48,34 @@ class SendAgentTaskReminders extends Command
 
         $agents = User::where('role', 'sales_agent')->where('is_active', true)->get();
 
+        // Save each agent's list once a day, from the morning time on, for
+        // the admin Agent Follow-ups report (who was on it and never got an
+        // answer). Never allowed to stop the reminders below.
+        $lists = [];
+        if ($now->gte(Carbon::parse($now->toDateString() . ' ' . $settings['morning_time']))) {
+            foreach ($agents as $agent) {
+                $key = 'agent_task_snapshot:' . $agent->id . ':' . $now->toDateString();
+                if (Cache::has($key)) {
+                    continue;
+                }
+                try {
+                    $lists[$agent->id] = $tasks->build($agent, $now);
+                    $tasks->snapshot($agent, $lists[$agent->id], $now);
+                    Cache::put($key, true, $now->copy()->endOfDay()->addHour());
+                } catch (\Throwable $e) {
+                    Log::warning('Agent task snapshot failed', ['agent_id' => $agent->id, 'error' => $e->getMessage()]);
+                }
+            }
+            try {
+                if (!Cache::has($prunedKey = 'agent_task_snapshot:pruned:' . $now->toDateString())) {
+                    AgentTaskSnapshot::where('snapshot_date', '<', $now->copy()->subDays(180)->toDateString())->delete();
+                    Cache::put($prunedKey, true, $now->copy()->endOfDay()->addHour());
+                }
+            } catch (\Throwable $e) {
+                Log::warning('Agent task snapshot prune failed', ['error' => $e->getMessage()]);
+            }
+        }
+
         foreach (['morning' => $settings['morning_time'], 'evening' => $settings['evening_time']] as $slot => $time) {
             $at = Carbon::parse($now->toDateString() . ' ' . $time);
             if ($now->lt($at) || $now->gt($at->copy()->addHours(2))) {
@@ -52,7 +86,7 @@ class SendAgentTaskReminders extends Command
                 if (AgentNotification::where('user_id', $agent->id)->where('type', $type)->where('created_at', '>=', $now->copy()->startOfDay())->exists()) {
                     continue;
                 }
-                $s = $tasks->build($agent, $now)['summary'];
+                $s = ($lists[$agent->id] ?? $tasks->build($agent, $now))['summary'];
                 if ($s['pending_total'] === 0) {
                     continue;
                 }

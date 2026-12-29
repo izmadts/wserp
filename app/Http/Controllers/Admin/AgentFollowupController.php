@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AgentNotification;
+use App\Models\AgentTaskSnapshot;
 use App\Models\CustomerFollowup;
 use App\Models\CustomerPayment;
 use App\Models\CustomerStopRequest;
@@ -86,11 +88,16 @@ class AgentFollowupController extends Controller
             ['path' => $request->url(), 'query' => $request->query()]
         );
 
+        [$coverage, $unanswered, $firstSnapshot] = $this->coverage($request, $from, $to, $agentId, $kind);
+
         $agents = User::where('role', 'sales_agent')->orderBy('name')->get(['id', 'name']);
 
         return view('admin.agent-followups.index', [
             'rows' => $paged,
             'summary' => $summary,
+            'coverage' => $coverage,
+            'unanswered' => $unanswered,
+            'firstSnapshot' => $firstSnapshot,
             'agents' => $agents,
             'filters' => [
                 'from' => $from->toDateString(), 'to' => $to->toDateString(), 'agent_id' => $agentId,
@@ -144,5 +151,98 @@ class AgentFollowupController extends Controller
                 default => 'open',
             };
         }
+    }
+
+    /**
+     * List coverage, from the morning lists saved in agent_task_snapshots:
+     * for every customer that was on an agent's list on a day, whether that
+     * day it was done (payment for recovery / sale for order recorded),
+     * answered (the agent gave any answer in the app) or left unanswered.
+     * Returns [per-agent totals, paginated unanswered rows, first saved day].
+     */
+    private function coverage(Request $request, Carbon $from, Carbon $to, ?int $agentId, ?string $kind): array
+    {
+        $snaps = AgentTaskSnapshot::with('customer:id,code,name,city', 'agent:id,name')
+            ->whereBetween('snapshot_date', [$from->toDateString(), $to->toDateString()])
+            ->when($agentId, fn ($q) => $q->where('agent_id', $agentId))
+            ->when($kind, fn ($q) => $q->where('kind', $kind))
+            ->orderByDesc('snapshot_date')->orderBy('agent_id')->orderByDesc('outstanding')
+            ->get();
+
+        $ids = $snaps->pluck('customer_id')->unique()->values()->all();
+        $day = fn ($t) => Carbon::parse($t)->toDateString();
+        $keys = fn ($query) => $ids
+            ? $query->whereIn('customer_id', $ids)->whereBetween('created_at', [$from, $to])
+                ->get(['customer_id', 'created_at'])->map(fn ($r) => $r->customer_id . '|' . $day($r->created_at))->flip()
+            : collect();
+
+        $paid = $keys(SalePayment::where('status', '!=', 'rejected'))->union($keys(CustomerPayment::query()));
+        $sold = $keys(Sale::where('status', '!=', 'cancelled'));
+        $answered = $ids
+            ? CustomerFollowup::whereIn('customer_id', $ids)->whereBetween('created_at', [$from, $to])
+                ->get(['agent_id', 'customer_id', 'kind', 'created_at'])
+                ->map(fn ($f) => $f->agent_id . '|' . $f->customer_id . '|' . $f->kind . '|' . $day($f->created_at))->flip()
+            : collect();
+
+        $today = now()->toDateString();
+        foreach ($snaps as $s) {
+            $d = $s->snapshot_date->toDateString();
+            $s->status = match (true) {
+                isset(($s->kind === 'recovery' ? $paid : $sold)[$s->customer_id . '|' . $d]) => 'done',
+                isset($answered[$s->agent_id . '|' . $s->customer_id . '|' . $s->kind . '|' . $d]) => 'answered',
+                $d === $today => 'not_yet',
+                default => 'unanswered',
+            };
+        }
+
+        $notified = AgentNotification::where('type', 'task_morning')->whereBetween('created_at', [$from, $to])
+            ->when($agentId, fn ($q) => $q->where('user_id', $agentId))
+            ->selectRaw('user_id, COUNT(*) n')->groupBy('user_id')->pluck('n', 'user_id');
+
+        $coverage = $snaps->groupBy('agent_id')->map(function (Collection $r, $id) use ($notified) {
+            $listed = $r->count();
+            $handled = $r->whereIn('status', ['done', 'answered'])->count();
+            $closed = $r->where('status', '!=', 'not_yet')->count();
+            return [
+                'agent' => $r->first()->agent->name ?? ('#' . $id),
+                'days' => $r->pluck('snapshot_date')->map->toDateString()->unique()->count(),
+                'notified' => (int) ($notified[$id] ?? 0),
+                'listed' => $listed,
+                'done' => $r->where('status', 'done')->count(),
+                'answered' => $r->where('status', 'answered')->count(),
+                'unanswered' => $r->where('status', 'unanswered')->count(),
+                'not_yet' => $r->where('status', 'not_yet')->count(),
+                'rate' => $closed ? (int) round($handled / $closed * 100) : null, // today's not-yet rows don't count yet
+            ];
+        })->sortBy('rate')->values();
+
+        // One row per agent + customer + type: on how many days it was left
+        // unanswered (today is not judged until it ends). Most-ignored first.
+        $rows = $snaps->where('status', 'unanswered')
+            ->groupBy(fn ($s) => $s->agent_id . '|' . $s->customer_id . '|' . $s->kind)
+            ->map(function (Collection $g) {
+                $latest = $g->sortByDesc('snapshot_date')->first();
+                return (object) [
+                    'agent' => $latest->agent,
+                    'customer' => $latest->customer,
+                    'kind' => $latest->kind,
+                    'days' => $g->count(),
+                    'first_day' => $g->min('snapshot_date'),
+                    'last_day' => $latest->snapshot_date,
+                    'outstanding' => (float) $latest->outstanding,
+                    'had_promise' => $g->contains('is_promise', true),
+                    'had_broken' => $g->contains('is_broken', true),
+                ];
+            })
+            ->sortBy([['days', 'desc'], ['outstanding', 'desc']])
+            ->values();
+        $perPage = 50;
+        $page = max(1, (int) $request->get('upage', 1));
+        $paged = new LengthAwarePaginator(
+            $rows->forPage($page, $perPage)->values(), $rows->count(), $perPage, $page,
+            ['path' => $request->url(), 'query' => $request->query(), 'pageName' => 'upage']
+        );
+
+        return [$coverage, $paged, AgentTaskSnapshot::min('snapshot_date')];
     }
 }

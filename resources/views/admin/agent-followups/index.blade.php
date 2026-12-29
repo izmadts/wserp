@@ -73,6 +73,99 @@
 
     <div class="bg-white rounded-xl shadow-card overflow-hidden">
         <div class="px-6 py-4 border-b border-gray-200">
+            <span class="text-sm font-medium text-gray-700"><i class="fas fa-clipboard-check text-gray-400 mr-2"></i> Daily List Coverage</span>
+            <p class="text-xs text-gray-400 mt-1">Every morning the agent's "Aaj ka Kaam" list is saved. For each customer on it: <b>done</b> = payment (recovery) or sale (order) recorded that day, <b>answered</b> = agent gave an answer in the app that day, <b>unanswered</b> = neither. Today's list counts as <b>not yet</b> until the day ends.
+                @if($firstSnapshot) Lists saved since {{ \Carbon\Carbon::parse($firstSnapshot)->format('d-m-Y') }}; earlier days have no list. @else No list saved yet - the first one is saved at the next morning reminder time. @endif
+            </p>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead class="bg-gray-50">
+                    <tr class="text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        <th class="py-3 px-4">Agent</th>
+                        <th class="py-3 px-4 text-right">Days</th>
+                        <th class="py-3 px-4 text-right">Morning msgs</th>
+                        <th class="py-3 px-4 text-right">On list</th>
+                        <th class="py-3 px-4 text-right">Done</th>
+                        <th class="py-3 px-4 text-right">Answered</th>
+                        <th class="py-3 px-4 text-right">Unanswered</th>
+                        <th class="py-3 px-4 text-right">Today not yet</th>
+                        <th class="py-3 px-4 text-right">Handled</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">
+                    @forelse($coverage as $c)
+                    <tr class="hover:bg-gray-50">
+                        <td class="py-3 px-4 font-medium">{{ $c['agent'] }}</td>
+                        <td class="py-3 px-4 text-right">{{ $c['days'] }}</td>
+                        <td class="py-3 px-4 text-right text-gray-500">{{ $c['notified'] }}</td>
+                        <td class="py-3 px-4 text-right">{{ $c['listed'] }}</td>
+                        <td class="py-3 px-4 text-right text-green-600 font-medium">{{ $c['done'] }}</td>
+                        <td class="py-3 px-4 text-right text-blue-600">{{ $c['answered'] }}</td>
+                        <td class="py-3 px-4 text-right text-red-600 font-medium">{{ $c['unanswered'] }}</td>
+                        <td class="py-3 px-4 text-right text-gray-500">{{ $c['not_yet'] }}</td>
+                        <td class="py-3 px-4 text-right font-semibold {{ $c['rate'] === null ? 'text-gray-400' : ($c['rate'] >= 80 ? 'text-green-600' : ($c['rate'] >= 50 ? 'text-orange-600' : 'text-red-600')) }}">{{ $c['rate'] === null ? '-' : $c['rate'] . '%' }}</td>
+                    </tr>
+                    @empty
+                    <tr><td colspan="9" class="text-center py-10 text-gray-400">No saved lists in this period</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="bg-white rounded-xl shadow-card overflow-hidden">
+        <div class="px-6 py-4 border-b border-gray-200">
+            <span class="text-sm font-medium text-gray-700"><i class="fas fa-user-clock text-gray-400 mr-2"></i> Unanswered Customers</span>
+            <span class="ml-2 text-sm text-gray-500">{{ $unanswered->total() }}</span>
+            <span class="block text-xs text-gray-400 mt-1">Customers left on the list with no answer, payment or sale - counted per day, most-ignored first. Today is not counted until it ends.</span>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead class="bg-gray-50">
+                    <tr class="text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        <th class="py-3 px-4">Agent</th>
+                        <th class="py-3 px-4">Customer</th>
+                        <th class="py-3 px-4">Type</th>
+                        <th class="py-3 px-4 text-right">Days unanswered</th>
+                        <th class="py-3 px-4">Last unanswered day</th>
+                        <th class="py-3 px-4 text-right">Balance</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">
+                    @forelse($unanswered as $u)
+                    <tr class="hover:bg-gray-50 align-top">
+                        <td class="py-3 px-4">{{ $u->agent->name ?? '-' }}</td>
+                        <td class="py-3 px-4">
+                            @if($u->customer)
+                            <a href="{{ route('admin.customers.show', $u->customer) }}" class="text-blue-600 hover:underline">{{ $u->customer->name }}</a>
+                            <span class="block text-xs text-gray-400">{{ $u->customer->code }}{{ $u->customer->city ? ' · ' . $u->customer->city : '' }}</span>
+                            @else - @endif
+                        </td>
+                        <td class="py-3 px-4">
+                            {{ $u->kind === 'recovery' ? 'Recovery' : 'Order' }}
+                            @if($u->had_broken)<span class="block text-xs text-red-600">Broken promise</span>@elseif($u->had_promise)<span class="block text-xs text-gray-500">Promise was due</span>@endif
+                        </td>
+                        <td class="py-3 px-4 text-right font-semibold {{ $u->days >= 3 ? 'text-red-600' : 'text-gray-700' }}">{{ $u->days }}</td>
+                        <td class="py-3 px-4 text-gray-500 whitespace-nowrap">
+                            {{ $u->last_day->format('d-m-Y') }}
+                            @if($u->days > 1)<span class="block text-xs text-gray-400">since {{ $u->first_day->format('d-m-Y') }}</span>@endif
+                        </td>
+                        <td class="py-3 px-4 text-right">{{ $u->kind === 'recovery' ? 'Rs. ' . number_format($u->outstanding, 2) : '-' }}</td>
+                    </tr>
+                    @empty
+                    <tr><td colspan="6" class="text-center py-10 text-gray-400">Nobody left unanswered in this period</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+        @if($unanswered->hasPages())
+        <div class="px-6 py-4 border-t border-gray-200">{{ $unanswered->links() }}</div>
+        @endif
+    </div>
+
+    <div class="bg-white rounded-xl shadow-card overflow-hidden">
+        <div class="px-6 py-4 border-b border-gray-200">
             <span class="text-sm font-medium text-gray-700"><i class="fas fa-user-tie text-gray-400 mr-2"></i> By Agent</span>
         </div>
         <div class="overflow-x-auto">

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AgentTaskSnapshot;
 use App\Models\Customer;
 use App\Models\CustomerFollowup;
 use App\Models\CustomerPayment;
@@ -220,6 +221,38 @@ class AgentTaskService
             ])->values()->all(),
             'settings' => $settings,
         ];
+    }
+
+    /**
+     * Saves a build() result as the agent's list for $date (agent_task_
+     * snapshots), so the admin report can later show who was on it and never
+     * answered. Idempotent: a customer already saved for that day is skipped
+     * (unique key), so running it twice adds nothing.
+     */
+    public function snapshot(User $agent, array $list, Carbon $date): int
+    {
+        $day = $date->toDateString();
+        $at = now();
+        $rows = [];
+        foreach (['recovery', 'order', 'promises'] as $tab) {
+            foreach ($list[$tab] ?? [] as $item) {
+                $rows[] = [
+                    'snapshot_date' => $day,
+                    'agent_id' => $agent->id,
+                    'customer_id' => $item['customer']['id'],
+                    'kind' => $item['kind'],
+                    'is_promise' => $tab === 'promises',
+                    'is_broken' => $tab === 'promises' && !empty($item['promise']['is_broken']),
+                    'outstanding' => max(0, (float) ($item['outstanding'] ?? 0)),
+                    'created_at' => $at,
+                ];
+            }
+        }
+        $saved = 0;
+        foreach (array_chunk($rows, 200) as $chunk) {
+            $saved += AgentTaskSnapshot::insertOrIgnore($chunk);
+        }
+        return $saved;
     }
 
     /**
