@@ -18,7 +18,7 @@ class SalesReturnController extends Controller
 {
     public function index()
     {
-        $returns = SalesReturn::with('customer', 'sale', 'createdBy')
+        $returns = SalesReturn::with('customer', 'sale', 'createdBy', 'items.product')
             ->orderBy('created_at', 'desc')
             ->get();
         return view('admin.sales-returns.index', compact('returns'));

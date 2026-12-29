@@ -18,7 +18,7 @@ class PurchaseReturnController extends Controller
 {
     public function index()
     {
-        $returns = PurchaseReturn::with('supplier', 'purchase', 'createdBy')
+        $returns = PurchaseReturn::with('supplier', 'purchase', 'createdBy', 'items.product')
             ->orderBy('created_at', 'desc')
             ->get();
         return view('admin.purchase-returns.index', compact('returns'));

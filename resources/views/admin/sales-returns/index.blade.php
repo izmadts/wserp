@@ -70,6 +70,7 @@
                         <th class="text-left text-xs font-medium text-gray-500 uppercase tracking-wider py-3 px-2">Invoice</th>
                         <th class="text-left text-xs font-medium text-gray-500 uppercase tracking-wider py-3 px-2">Customer</th>
                         <th class="text-left text-xs font-medium text-gray-500 uppercase tracking-wider py-3 px-2">Date</th>
+                        <th class="text-left text-xs font-medium text-gray-500 uppercase tracking-wider py-3 px-2">Products</th>
                         <th class="text-right text-xs font-medium text-gray-500 uppercase tracking-wider py-3 px-2">Amount</th>
                         <th class="text-left text-xs font-medium text-gray-500 uppercase tracking-wider py-3 px-2">Refund Method</th>
                         <th class="text-center text-xs font-medium text-gray-500 uppercase tracking-wider py-3 px-2">Actions</th>
@@ -91,6 +92,9 @@
                         </td>
                         <td class="py-3 px-2 text-sm text-gray-600">
                             {{ $return->return_date->format('d-m-Y') }}
+                        </td>
+                        <td class="py-3 px-2 text-sm text-gray-700">
+                            @include('admin.partials.return-items', ['items' => $return->items])
                         </td>
                         <td class="py-3 px-2 text-right font-medium text-red-600">
                             Rs. {{ number_format($return->total_amount, 2) }}
