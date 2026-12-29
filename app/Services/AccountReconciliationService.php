@@ -181,12 +181,21 @@ class AccountReconciliationService
             $issues[] = $this->issue('missing', 'adjustment', $adjustment->id, "Stock Adjustment #{$adjustment->id} ({$product->name}) has no ledger entries. Amount would be reconstructed from the product's CURRENT purchase price (Rs. " . number_format($amount, 2) . ") - verify against historical records if the price has changed since.", 'medium', true, 'confirm_required');
         }
 
+        // Only a product that really HAS opening stock (an 'opening'
+        // StockMovement from Product::postOpeningStock) can be missing its
+        // opening ledger entry. A product whose stock came in through
+        // purchases has no opening at all - flagging it (as this used to,
+        // for any product with stock) and "fixing" it booked the stock a
+        // second time against Opening Balance Equity. See
+        // inventory:reverse-phantom-opening.
         foreach (Product::where('current_stock', '>', 0)->get() as $product) {
-            $amount = round((float) $product->current_stock * (float) $product->purchase_price, 2);
-            if ($amount <= 0 || $this->hasEntries('opening', $product->id)) {
+            if ($this->hasEntries('opening', $product->id)) {
                 continue;
             }
-            $hasStock = StockMovement::where('reference_type', 'opening')->where('reference_id', $product->id)->exists();
+            $opening = StockMovement::where('reference_type', 'opening')->where('reference_id', $product->id)->first();
+            if (!$opening || round((float) $opening->quantity * (float) $opening->unit_price, 2) <= 0) {
+                continue;
+            }
             $issues[] = $this->issue('missing', 'opening', $product->id, "Product #{$product->id} ({$product->name}) opening stock has no ledger entry.", 'medium', true, 'safe');
         }
 

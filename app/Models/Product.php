@@ -210,7 +210,14 @@ class Product extends Model
             return false;
         }
 
-        $amount = round((float) $this->current_stock * (float) $this->purchase_price, 2);
+        // Value the opening stock that was actually recorded, never today's
+        // whole stock: stock that came in through purchases is already on
+        // the books, and posting it here again double-counts Inventory.
+        $opening = StockMovement::where('reference_type', 'opening')->where('reference_id', $this->id)->first();
+        if (!$opening) {
+            return false;
+        }
+        $amount = round((float) $opening->quantity * (float) $opening->unit_price, 2);
         if ($amount <= 0) {
             return false;
         }

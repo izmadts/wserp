@@ -564,6 +564,7 @@
             </div>
             <p class="font-semibold text-gray-800 text-sm mb-1">SOP</p>
             <p class="text-gray-700 text-sm leading-6">Run it periodically (e.g. monthly, or after any bulk data work) as a health check, not only when something already looks broken - it's the fastest way to catch a data problem before it compounds across months of reports.</p>
+            <p class="text-gray-700 text-sm leading-6 mt-2"><strong>Opening stock:</strong> the tool only reposts a product&#39;s opening-stock entry when the product really has recorded opening stock, at that recorded quantity and price. Stock that came in through Purchases is never treated as opening (an older version did, which double-counted Inventory against Opening Balance Equity; <code>php artisan inventory:reverse-phantom-opening</code> finds and reverses such entries - dry run first, then <code>--apply</code>).</p>
         </section>
 
         <!-- ===================== REPORTS ===================== -->
