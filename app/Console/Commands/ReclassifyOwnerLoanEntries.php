@@ -70,6 +70,10 @@ class ReclassifyOwnerLoanEntries extends Command
         foreach ([9, 60, 67, 88, 129, 137, 147, 168, 204] as $id) {
             $rows[] = ['expense', $id, null, 'store', '2040', 'Store loan repaid / paid on Store\'s behalf'];
         }
+        // Paid to Waseem (Store.izmafood.com) - confirmed by the owner as Store.
+        foreach ([42, 100, 104] as $id) {
+            $rows[] = ['expense', $id, 1000, 'waseem', '2040', 'Paid to Waseem for Store (loan repaid)'];
+        }
         foreach ([4, 16, 25, 47, 61, 119, 138, 171, 178, 182, 183, 193, 199] as $id) {
             $rows[] = ['expense', $id, null, 'mubashar', '3011', 'Owner\'s personal spending (drawings)'];
         }
